@@ -1,0 +1,17 @@
+# Configuración de cada Pi (números de serie de los adaptadores) y grabaciones
+puente.json
+puente.json.tmp
+grabaciones/
+
+# Nunca capturas ni datos de pacientes
+*.pcapng
+*.pcap
+*.vital
+*.bin
+dumps/
+capture_*
+
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
