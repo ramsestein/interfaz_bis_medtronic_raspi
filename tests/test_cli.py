@@ -108,6 +108,43 @@ class TestSetup(Base):
         self.assertEqual(roles["bis"]["serial_number"], "FT1A2B3C")
         self.assertEqual(roles["masimo"]["location"], "1-1.3:1.0")
 
+    def test_move_an_adapter_from_another_port(self):
+        bis, aten = adapter("/dev/ttyUSB0", **FTDI_A), adapter("/dev/ttyUSB1", **PL_1)
+        desk = Desk(connected=[bis, aten], script=["1", "1", "s", "n"])           # ATEN as Masimo, no PC
+        self.run_cli(["configurar", "--sin-prueba"], desk)
+        self.assertEqual(sorted(self.saved()["roles"]), ["bis", "masimo"])
+        # Masimo skipped, and the ATEN taken for the PC: it is listed apart, and asked before moving it
+        desk.script, desk.prompts = ["s", "s", "2", "s", "n"], []
+        rc, text = self.run_cli(["configurar", "--sin-prueba"], desk)
+        self.assertEqual(rc, 0, text)
+        self.assertIn("Saltado: sigue siendo /dev/ttyUSB0", text)
+        self.assertIn("Saltado: sigue siendo /dev/ttyUSB1", text)
+        self.assertIn("No hay ningún adaptador libre conectado.", text)
+        self.assertIn("Ya asignados a otro puerto (si eliges uno, pasa a este):", text)
+        self.assertIn("2. /dev/ttyUSB1", text)
+        self.assertIn("(Puerto 2 (Masimo))", text)
+        self.assertIn("/dev/ttyUSB1 es el Puerto 2 (Masimo). ¿Pasarlo al Puerto 3 (PC)?", desk.prompts[3])
+        self.assertIn("Puerto 2 (Masimo): sin asignar.", text)
+        roles = self.saved()["roles"]
+        self.assertEqual({r: v["device"] for r, v in roles.items()}, {"bis": "/dev/ttyUSB0", "pc": "/dev/ttyUSB1"})
+
+    def test_moving_needs_a_yes(self):
+        desk = Desk(connected=[adapter("/dev/ttyUSB0", **FTDI_A)], script=["1", "1", "", "q"])
+        rc, text = self.run_cli(["configurar", "--sin-prueba"], desk)   # the BIS's adapter for Masimo: no
+        self.assertEqual(rc, 1)
+        self.assertIn("¿Pasarlo al Puerto 2 (Masimo)?", desk.prompts[2])
+        self.assertEqual(list(self.saved()["roles"]), ["bis"])
+
+    def test_own_adapter_is_marked(self):
+        desk = Desk(connected=[adapter("/dev/ttyUSB0", **FTDI_A)], script=["1", "n"])
+        self.run_cli(["configurar", "bis", "--sin-prueba"], desk)
+        desk.script, desk.prompts = ["1", "n"], []
+        rc, text = self.run_cli(["configurar", "bis", "--sin-prueba"], desk)
+        self.assertEqual(rc, 0, text)
+        self.assertIn("1. /dev/ttyUSB0", text)
+        self.assertIn("(ya es este puerto)", text)
+        self.assertEqual(len(desk.prompts), 2)                          # no question about moving it
+
     def test_each_cable_is_tested_when_added(self):
         frames = b"".join(stream(1))
         masimo_out = []

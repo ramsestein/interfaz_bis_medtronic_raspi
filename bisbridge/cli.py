@@ -147,19 +147,52 @@ class Session:
 
 # ---------------------------------------------------------------- configurar
 
+def owners(s: Session, ports) -> dict:
+    """Device -> the role whose saved adapter it is, for the adapters connected now."""
+    out = {}
+    for role, saved in s.roles.items():
+        port, _ = find_port(saved, ports)
+        if port is not None:
+            out.setdefault(port.device, role)
+    return out
+
+
+def take(s: Session, role: str, port) -> bool:
+    """True if the port can be this role. If it is another role's adapter, asks
+    to move it here, and that role is left unassigned."""
+    other = owners(s, s.ports_fn()).get(port.device)
+    if other is None or other == role:
+        return True
+    name = SHORT.get(other, other)
+    if not ct.yes_no(s.ask(f"  {port.device} es el {name}. ¿Pasarlo al {SHORT[role]}? "
+                           f"El {name} queda sin asignar. [s/N] ")):
+        return False
+    s.roles.pop(other, None)
+    s.config.get("tests", {}).pop(other, None)
+    s.out(f"  {name}: sin asignar.")
+    return True
+
+
 def choose_adapter(s: Session, role: str):
-    """The adapter the person plugs in (or picks), or "skip" or "quit"."""
+    """The adapter the person plugs in (or picks), or "skip" or "quit". The ones
+    assigned to another role are listed apart, and picking one moves it here."""
     while True:
         before = s.ports_fn()
-        others = {r: v for r, v in s.roles.items() if r != role}
-        taken = assigned_devices(others, before)
-        free = [p for p in before if p.device not in taken]
+        owner = owners(s, before)
+        free = [p for p in before if owner.get(p.device, role) == role]
+        taken = [p for p in before if owner.get(p.device, role) != role]
+        offered = free + taken
         if free:
             s.out("  Conectados y libres:")
             for k, p in enumerate(free, 1):
-                s.out(f"    {k}. {describe(p)}")
+                mark = "   (ya es este puerto)" if owner.get(p.device) == role else ""
+                s.out(f"    {k}. {describe(p)}{mark}")
         else:
             s.out("  No hay ningún adaptador libre conectado.")
+        if taken:
+            s.out("  Ya asignados a otro puerto (si eliges uno, pasa a este):")
+            for k, p in enumerate(taken, len(free) + 1):
+                s.out(f"    {k}. {describe(p)}   ({SHORT.get(owner[p.device], owner[p.device])})")
         answer = s.ask("  Enchúfalo y pulsa Enter, o escribe un número (s saltar, q salir): ").strip().lower()
         if answer == "q":
             return "quit"
@@ -167,8 +200,10 @@ def choose_adapter(s: Session, role: str):
             return "skip"
         if answer.isdigit():
             n = int(answer)
-            if 1 <= n <= len(free):
-                return free[n - 1]
+            if 1 <= n <= len(offered):
+                if take(s, role, offered[n - 1]):
+                    return offered[n - 1]
+                continue
             s.out(f"  No hay un {n} en la lista.")
             continue
         if answer:
@@ -183,12 +218,23 @@ def choose_adapter(s: Session, role: str):
             s.sleep(0.5)
             waited += 0.5
         if len(new) == 1:
-            return new[0]
+            if take(s, role, new[0]):
+                return new[0]
+            continue
         if not new:
             s.out("  No ha aparecido ningún adaptador nuevo. Enchúfalo (o escribe su número si ya estaba conectado).")
         else:
             s.out(f"  Han aparecido {len(new)} adaptadores a la vez: enchúfalos de uno en uno, "
                   f"o escribe el número del bueno.")
+
+
+def skipped_line(s: Session, role: str) -> str:
+    saved = s.roles.get(role)
+    if saved is None:
+        return "  Saltado: sigue sin asignar."
+    port, _ = find_port(saved, s.ports_fn())
+    where = describe(port) if port is not None else f"{saved.get('device')} (no conectado ahora)"
+    return f"  Saltado: sigue siendo {where}"
 
 
 def setup(s: Session, only: Optional[List[str]] = None, test: bool = True) -> bool:
@@ -206,7 +252,7 @@ def setup(s: Session, only: Optional[List[str]] = None, test: bool = True) -> bo
             s.out("Salgo.")
             return False
         if chosen == "skip":
-            s.out("  Saltado.")
+            s.out(skipped_line(s, role))
             continue
         s.out(f"  {SHORT[role]} = {describe(chosen)}")
         warning = identity_warning(chosen, s.ports_fn())

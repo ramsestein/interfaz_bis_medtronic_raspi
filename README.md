@@ -68,7 +68,9 @@ no sale bien, ofrece repetirla. Al final enseña el resumen y ofrece arrancar el
 puente.
 
 Para reasignar un solo puerto (por ejemplo, si se cambia un adaptador):
-`./puente configurar masimo`.
+`./puente configurar masimo`. Un adaptador que ya es otro puerto sale aparte en
+la lista; si lo eliges, pregunta antes de pasarlo, y el otro puerto queda sin
+asignar.
 
 ### La petición de arranque
 
