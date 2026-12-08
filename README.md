@@ -21,11 +21,19 @@ Solo necesita Python 3 y `pyserial`. El mismo código funciona en Windows.
   en cualquier toma USB. Los que no lo tienen (muchos Prolific o CH340) se
   reconocen por la toma USB, así que **cada uno tiene que ir siempre en la misma
   toma**.
-- Cables:
-  - BIS: el mismo que se usa hoy del BIS al PC.
-  - Masimo: el mismo que va hoy del BIS a Masimo.
-  - PC de investigación: un cable **null-modem** (cruza las patillas 2 y 3)
-    hembra-hembra, entre el adaptador de la Pi y un adaptador USB-RS232 en el PC.
+- Cables. Un adaptador USB-RS232 (macho, como el puerto de un PC) se enchufa
+  directo al puerto serie del BIS y funciona: el puerto del BIS es hembra y
+  transmite por la patilla 2. Por eso:
+  - BIS: el adaptador directo al BIS (o con el cable que se use hoy del BIS al PC).
+  - Masimo: el cable de Masimo que iba al BIS, con un **null-modem
+    hembra-hembra** entre él y el adaptador de la Pi. La punta de ese cable es
+    macho y espera los datos por la patilla 2, como un adaptador, y el adaptador
+    transmite por la 3.
+  - PC de investigación: un **null-modem hembra-hembra** entre el adaptador de la
+    Pi y un adaptador USB-RS232 en el PC.
+
+  El null-modem cruza las patillas 2 y 3 y une la 5. Si el que tienes es
+  hembra-macho, añade un cambiador de género hembra-hembra.
 
 ## Instalar (una vez)
 
@@ -60,7 +68,7 @@ Pide los tres puertos por orden. Para cada uno:
 | Puerto | Qué conectar | La prueba | Bien si |
 | :--- | :--- | :--- | :--- |
 | `bis` | El BIS encendido, con la salida serie en binario | Escucha 3 s a 57600. Si el BIS calla y ya hay petición de arranque, se la envía y vuelve a escuchar. Si nada, escucha a 9600 por si está en ASCII | Llegan tramas del BIS; muestra BIS, SQI y EMG |
-| `masimo` | Masimo. Sin Masimo: un PC con un terminal a 9600 8N1 (PuTTY), o un tapón de lazo (patillas 2 y 3 unidas) | Envía 3 líneas ASCII, una cada 5 s, con los valores del BIS (o a 0.0 si el BIS no da valores) | Tú confirmas que llegan a la otra punta. Con tapón de lazo vuelve el eco y no pregunta |
+| `masimo` | Masimo, con el null-modem y su cable. Sin Masimo: un adaptador en un PC, también con null-modem, y un terminal a 9600 8N1 (PuTTY), o un tapón de lazo en el adaptador (patillas 2 y 3 unidas) | Envía 3 líneas ASCII, una cada 5 s, con los valores del BIS (o a 0.0 si el BIS no da valores) | Tú confirmas que llegan a la otra punta. Con tapón de lazo vuelve el eco y no pregunta |
 | `pc` | El null-modem al adaptador del PC, con VitalRecorder abierto | 1) Espera hasta 60 s la petición de arranque de VitalRecorder: en VitalRecorder, conecta el BIS en el puerto COM de ese adaptador (si ya estaba, quítalo y vuelve a añadirlo). 2) Reenvía el BIS al PC 15 s | Llega la petición (del PC a la Pi) y tú confirmas que VitalRecorder muestra el EEG (de la Pi al PC) |
 
 Cada prueba acaba en **BIEN**, **MAL** (con qué mirar) o **SIN CONFIRMAR**. Si
@@ -166,7 +174,7 @@ son `COM3`, `COM4`...
 | `sin permiso para abrir` | El usuario no está en `dialout`: `./install.sh` y volver a entrar por SSH |
 | `el BIS está enviando ASCII` | Poner la salida serie del BIS en binario |
 | El BIS no manda nada | Encendido, en binario y el cable. Si aún no hay petición de arranque, `./puente probar pc` la aprende |
-| Masimo no recibe | El mismo cable que iba del BIS a Masimo; si no, probar con un null-modem. Un tapón de lazo prueba solo el adaptador |
+| Masimo no recibe | El null-modem hembra-hembra entre el adaptador y el cable de Masimo. Un tapón de lazo prueba solo el adaptador |
 | VitalRecorder no muestra nada | El null-modem entre los dos adaptadores, y en VitalRecorder el puerto COM del adaptador del PC |
 
 ## Pendiente

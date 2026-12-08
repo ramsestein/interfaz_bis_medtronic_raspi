@@ -34,9 +34,10 @@ SERVICE_FILE = f"/etc/systemd/system/{SERVICE}.service"
 PLUG_WAIT_S = 5.0            # how long to wait for a just-plugged adapter to show up
 SHORT = {"bis": "Puerto 1 (BIS)", "masimo": "Puerto 2 (Masimo)", "pc": "Puerto 3 (PC)"}
 CONNECT_HINT = {
-    "bis": "Conecta también su cable al BIS (encendido, con la salida serie en binario).",
-    "masimo": ("Conecta su cable a Masimo. Sin Masimo: a un PC con un terminal a 9600 8N1 (PuTTY), o un tapón "
-               "de lazo (patillas 2 y 3 unidas) para probar solo el adaptador."),
+    "bis": "Conecta su adaptador al BIS, directo o con su cable (BIS encendido, con la salida serie en binario).",
+    "masimo": ("Conéctalo a Masimo con un null-modem hembra-hembra y el cable de Masimo que iba al BIS. Sin "
+               "Masimo: a un adaptador de un PC, también con null-modem, con un terminal a 9600 8N1 (PuTTY), o "
+               "un tapón de lazo (patillas 2 y 3 unidas) para probar solo el adaptador."),
     "pc": ("Conecta su cable null-modem al adaptador del PC de investigación, con VitalRecorder abierto en ese "
            "PC."),
 }

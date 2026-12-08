@@ -201,10 +201,10 @@ def check_masimo(device: str, opener: Callable = open_port, blocks: Optional[lis
     if answer:
         return Result(OK, f"la otra punta recibe las líneas ASCII.{extra}")
     if answer is False:
-        return Result(FAIL, "las líneas no llegan. Usa el mismo cable que va hoy del BIS a Masimo; si no encaja "
-                            "o sigue sin llegar, prueba con un null-modem (cruza las patillas 2 y 3). Para probar "
-                            "solo el adaptador, une las patillas 2 y 3 de su conector y repite: tiene que salir "
-                            f"eco.{extra}")
+        return Result(FAIL, "las líneas no llegan. Entre el adaptador y el cable de Masimo tiene que ir un "
+                            "null-modem hembra-hembra (cruza las patillas 2 y 3): el BIS transmite por la 2 y el "
+                            "adaptador por la 3. Para probar solo el adaptador, une las patillas 2 y 3 de su "
+                            f"conector y repite: tiene que salir eco.{extra}")
     return Result(UNSURE, f"{n} líneas enviadas; sin confirmar que lleguen.{extra}")
 
 
