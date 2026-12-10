@@ -266,10 +266,11 @@ class TestBridgeOnPty(unittest.TestCase):
             specs[spec.name] = spec
             return feed(spec, **kw)
         with redirect_stdout(io.StringIO()):
-            bb.run_bridge(self.bis.path, masimo=self.masimo.path, seconds=1.6, ascii_period=0.5, status=0,
-                          opener=opener)
-        # the BIS drives no handshake line, so port 2 does not either
-        self.assertEqual((specs["MASIMO"].dtr, specs["MASIMO"].rts), (False, False))
+            bb.run_bridge(self.bis.path, masimo=self.masimo.path, research=self.research.path, seconds=1.6,
+                          ascii_period=0.5, status=0, opener=opener)
+        # the BIS drives no handshake line, so ports 2 and 3 do not either
+        self.assertEqual({name: (s.dtr, s.rts) for name, s in specs.items()},
+                         {"BIS": (False, False), "MASIMO": (False, False), "PC": (False, False)})
         data = self.masimo.read_until(329 * 2)
         self.assertGreaterEqual(len(data), 329 * 2)
         line = data[:329]

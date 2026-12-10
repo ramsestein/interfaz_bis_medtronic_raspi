@@ -10,13 +10,14 @@ The bridge: reads the BIS binary stream on port 1 and serves the other ports.
                     even that).
   port 2 (Masimo)   the BIS ASCII output, 9600 8N1: one line every 5 s from the
                     latest values. Nothing while the BIS is silent, like a
-                    disconnected monitor. DTR and RTS off: the BIS drives none
-                    of its handshake lines, so through the null-modem Masimo
-                    sees them all off, as with the BIS.
+                    disconnected monitor.
   port 3 (PC)       every data frame with a right checksum, forwarded as it
                     arrives, so VitalRecorder on the research PC sees a BIS. If
                     VitalRecorder sends its start request, each frame is
                     acknowledged as the BIS does; it never reaches the BIS.
+
+Ports 2 and 3 keep DTR and RTS off: the BIS drives none of its handshake lines,
+so through the null-modem Masimo and the PC see them all off, as with the BIS.
 
 Each port reopens on its own after an error or an unplug. Ports 2 and 3 are
 written from their own threads, so a problem on either never stops port 1. Only
@@ -41,9 +42,10 @@ from bisbridge.protocol import (ROUTING_DATA, TYPE_EEG, TYPE_PROCESSED, Frame, F
 BIS_BAUD = 57600
 ASCII_BAUD = 9600
 # A PC adapter plugged into the real BIS reads CTS, DSR, DCD and RI off: the BIS
-# drives none of them. With DTR and RTS on, the null-modem would show Masimo
-# DSR, DCD and CTS on, which the BIS never does.
-MASIMO_DTR = MASIMO_RTS = False
+# drives none of them. With DTR and RTS on, the null-modem would show Masimo and
+# the PC DSR, DCD and CTS on, which the BIS never does. VitalRecorder reads the
+# real BIS with all of them off, so the PC does not need them either.
+OUT_DTR = OUT_RTS = False
 STALE_S = 3.0            # without frames for longer than this, the BIS counts as silent
 SILENCE_HINT_S = 10.0
 SILENCE_HINT = ("puerto 1: ni un byte del BIS en {:.0f} s. Mira que esté encendido, con la salida serie en "
@@ -415,11 +417,11 @@ def run_bridge(bis: str, masimo: Optional[str] = None, research: Optional[str] =
     bis_port = port("bis", PortSpec("BIS", bis, BIS_BAUD, dtr=False, rts=False))
     masimo_out = research_out = None
     if masimo:
-        masimo_out = Output(port("masimo", PortSpec("MASIMO", masimo, ASCII_BAUD, dtr=MASIMO_DTR, rts=MASIMO_RTS)),
+        masimo_out = Output(port("masimo", PortSpec("MASIMO", masimo, ASCII_BAUD, dtr=OUT_DTR, rts=OUT_RTS)),
                             report=report)
     if research:
-        research_out = Output(port("pc", PortSpec("PC", research, BIS_BAUD)), report=report,
-                              responder=responder or BisAcknowledger())
+        research_out = Output(port("pc", PortSpec("PC", research, BIS_BAUD, dtr=OUT_DTR, rts=OUT_RTS)),
+                              report=report, responder=responder or BisAcknowledger())
     bridge = Bridge(bis_port, research_out, masimo_out, ascii_period=ascii_period, report=report,
                     start_request=start_request)
     recorder = None

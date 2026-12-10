@@ -189,8 +189,9 @@ son `COM3`, `COM4`...
   internet no sabe la hora exacta.
 - Que Masimo acepte el ASCII emulado. En la primera prueba no lo aceptó, y la
   línea tiene la misma forma que la del BIS real (misma longitud, final,
-  campos y cadencia). El puerto 2 lleva ahora DTR y RTS apagados, porque el BIS
-  no activa ninguna línea de control. Falta repetir la prueba con Masimo.
+  campos y cadencia). Los puertos 2 y 3 llevan ahora DTR y RTS apagados,
+  porque el BIS no activa ninguna línea de control. Falta repetir la prueba con
+  Masimo.
 
 El protocolo del BIS se describe en `bisbridge/protocol.py` y
 `bisbridge/ascii_out.py`. Las capturas y el análisis que llevaron a él están en

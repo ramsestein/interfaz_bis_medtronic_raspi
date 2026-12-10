@@ -23,7 +23,7 @@ from typing import Callable, List, Optional
 import serial
 
 from bisbridge.ascii_out import build_line, empty_blocks
-from bisbridge.bridge import ASCII_BAUD, BIS_BAUD, MASIMO_DTR, MASIMO_RTS, BisAcknowledger, run_bridge
+from bisbridge.bridge import ASCII_BAUD, BIS_BAUD, OUT_DTR, OUT_RTS, BisAcknowledger, run_bridge
 from bisbridge.ports import PortSpec, open_error, open_port
 from bisbridge.protocol import (TYPE_EEG, Frame, FrameReader, describe_request, has_values, is_ack,
                                 parse_start_request, processed_raw, processed_values)
@@ -174,7 +174,7 @@ def check_masimo(device: str, opener: Callable = open_port, blocks: Optional[lis
     what = "con los valores del BIS" if real else "sin datos (todo a 0.0, como sin sensor)"
     out(f"  Envío {n} líneas ASCII a 9600, una cada {period:g} s, como el BIS, {what}...")
     try:
-        ser = opener(PortSpec("MASIMO", device, ASCII_BAUD, dtr=MASIMO_DTR, rts=MASIMO_RTS))
+        ser = opener(PortSpec("MASIMO", device, ASCII_BAUD, dtr=OUT_DTR, rts=OUT_RTS))
     except (serial.SerialException, OSError, ValueError) as e:
         return Result(FAIL, open_error(device, e))
     sent: List[bytes] = []
@@ -215,7 +215,7 @@ def wait_for_request(device: str, opener: Callable, timings: Timings,
     """Phase 1: (acknowledger, bytes received, skipped with Ctrl+C)."""
     ack = BisAcknowledger()
     got = bytearray()
-    ser = opener(PortSpec("PC", device, BIS_BAUD))
+    ser = opener(PortSpec("PC", device, BIS_BAUD, dtr=OUT_DTR, rts=OUT_RTS))
     skipped = False
     try:
         end = time.monotonic() + timings.pc_wait_s
