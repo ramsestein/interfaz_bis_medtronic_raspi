@@ -182,10 +182,15 @@ son `COM3`, `COM4`...
 - La petición de arranque completa dentro del código (hoy la aprende la prueba
   del cable `pc`).
 - La cabecera de la línea ASCII va fija, con los valores de nuestro monitor; SR,
-  BISBIT, impedancia y banderas de artefacto salen del binario sin confirmar.
+  BISBIT y banderas de artefacto salen del binario sin confirmar. La
+  **impedancia sale siempre 0**, y el BIS real escribe 3 a 8: en el binario no
+  está donde creíamos.
 - La hora de cada línea ASCII es la de la Pi. La Pi 3B no tiene reloj propio: sin
   internet no sabe la hora exacta.
-- Que Masimo acepte el ASCII emulado: solo se puede comprobar con un Masimo.
+- Que Masimo acepte el ASCII emulado. En la primera prueba no lo aceptó, y la
+  línea tiene la misma forma que la del BIS real (misma longitud, final,
+  campos y cadencia). El puerto 2 lleva ahora DTR y RTS apagados, porque el BIS
+  no activa ninguna línea de control. Falta repetir la prueba con Masimo.
 
 El protocolo del BIS se describe en `bisbridge/protocol.py` y
 `bisbridge/ascii_out.py`. Las capturas y el análisis que llevaron a él están en

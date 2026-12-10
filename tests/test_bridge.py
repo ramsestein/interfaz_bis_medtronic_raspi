@@ -259,10 +259,17 @@ class TestBridgeOnPty(unittest.TestCase):
             self.assertEqual(json.load(f)["types"], {"0x32": 15, "0x34": 2})
 
     def test_ascii_on_port_2(self):
-        opener = self.feed(stream(3))
+        feed = self.feed(stream(3))
+        specs = {}
+
+        def opener(spec, **kw):
+            specs[spec.name] = spec
+            return feed(spec, **kw)
         with redirect_stdout(io.StringIO()):
             bb.run_bridge(self.bis.path, masimo=self.masimo.path, seconds=1.6, ascii_period=0.5, status=0,
                           opener=opener)
+        # the BIS drives no handshake line, so port 2 does not either
+        self.assertEqual((specs["MASIMO"].dtr, specs["MASIMO"].rts), (False, False))
         data = self.masimo.read_until(329 * 2)
         self.assertGreaterEqual(len(data), 329 * 2)
         line = data[:329]

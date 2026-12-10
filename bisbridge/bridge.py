@@ -10,7 +10,9 @@ The bridge: reads the BIS binary stream on port 1 and serves the other ports.
                     even that).
   port 2 (Masimo)   the BIS ASCII output, 9600 8N1: one line every 5 s from the
                     latest values. Nothing while the BIS is silent, like a
-                    disconnected monitor.
+                    disconnected monitor. DTR and RTS off: the BIS drives none
+                    of its handshake lines, so through the null-modem Masimo
+                    sees them all off, as with the BIS.
   port 3 (PC)       every data frame with a right checksum, forwarded as it
                     arrives, so VitalRecorder on the research PC sees a BIS. If
                     VitalRecorder sends its start request, each frame is
@@ -38,6 +40,10 @@ from bisbridge.protocol import (ROUTING_DATA, TYPE_EEG, TYPE_PROCESSED, Frame, F
 
 BIS_BAUD = 57600
 ASCII_BAUD = 9600
+# A PC adapter plugged into the real BIS reads CTS, DSR, DCD and RI off: the BIS
+# drives none of them. With DTR and RTS on, the null-modem would show Masimo
+# DSR, DCD and CTS on, which the BIS never does.
+MASIMO_DTR = MASIMO_RTS = False
 STALE_S = 3.0            # without frames for longer than this, the BIS counts as silent
 SILENCE_HINT_S = 10.0
 SILENCE_HINT = ("puerto 1: ni un byte del BIS en {:.0f} s. Mira que esté encendido, con la salida serie en "
@@ -409,7 +415,8 @@ def run_bridge(bis: str, masimo: Optional[str] = None, research: Optional[str] =
     bis_port = port("bis", PortSpec("BIS", bis, BIS_BAUD, dtr=False, rts=False))
     masimo_out = research_out = None
     if masimo:
-        masimo_out = Output(port("masimo", PortSpec("MASIMO", masimo, ASCII_BAUD)), report=report)
+        masimo_out = Output(port("masimo", PortSpec("MASIMO", masimo, ASCII_BAUD, dtr=MASIMO_DTR, rts=MASIMO_RTS)),
+                            report=report)
     if research:
         research_out = Output(port("pc", PortSpec("PC", research, BIS_BAUD)), report=report,
                               responder=responder or BisAcknowledger())

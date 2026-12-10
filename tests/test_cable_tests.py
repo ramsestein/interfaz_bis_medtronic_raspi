@@ -6,6 +6,7 @@ from contextlib import redirect_stdout
 
 from bisbridge import ascii_out
 from bisbridge import cable_tests as ct
+from bisbridge.ports import open_port
 from bisbridge.protocol import ack_frame
 from tests.helpers import START_REQUEST, FakeBis, FakeSerial, stream
 from tests.pty_link import LoopbackPlug, PtyPort
@@ -62,8 +63,15 @@ class TestMasimo(unittest.TestCase):
         def ask(prompt):
             asked.append(prompt)
             return answers.pop(0)
+        specs = []
+
+        def opener(spec, **kw):
+            specs.append(spec)
+            return open_port(spec, **kw)
         with redirect_stdout(io.StringIO()):
-            result = ct.check_masimo(device, blocks=blocks, ask=ask if answers else None, out=print, timings=FAST)
+            result = ct.check_masimo(device, opener=opener, blocks=blocks, ask=ask if answers else None, out=print,
+                                     timings=FAST)
+        self.assertEqual([(s.dtr, s.rts) for s in specs], [(False, False)])     # like the BIS
         return result, asked
 
     def test_lines_reach_the_other_end(self):
