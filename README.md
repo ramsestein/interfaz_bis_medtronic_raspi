@@ -10,7 +10,12 @@ Una Raspberry Pi con tres adaptadores USB-RS232 hace de traductor entre el BIS
 | 3 (`pc`) | El PC de investigación con VitalRecorder | Reenvía el binario tal cual llega, así que VitalRecorder ve un BIS y graba el EEG como siempre |
 
 Así Masimo recibe lo de siempre y el PC de investigación graba el EEG, con el
-BIS en binario. Masimo nunca depende del PC de investigación.
+BIS en binario. Masimo nunca depende del PC de investigación. Probado: Masimo
+acepta el ASCII de la Pi y VitalRecorder graba el EEG que le llega por el
+puerto 3.
+
+Es la capa 1 del Método Clínic, que lleva también el ventilador y el monitor a
+Masimo y al PC de investigación: [gwi_ma](https://github.com/ramsestein/gwi_ma).
 
 Solo necesita Python 3 y `pyserial`. El mismo código funciona en Windows.
 
@@ -187,11 +192,6 @@ son `COM3`, `COM4`...
   está donde creíamos.
 - La hora de cada línea ASCII es la de la Pi. La Pi 3B no tiene reloj propio: sin
   internet no sabe la hora exacta.
-- Que Masimo acepte el ASCII emulado. En la primera prueba no lo aceptó, y la
-  línea tiene la misma forma que la del BIS real (misma longitud, final,
-  campos y cadencia). Los puertos 2 y 3 llevan ahora DTR y RTS apagados,
-  porque el BIS no activa ninguna línea de control. Falta repetir la prueba con
-  Masimo.
 
 El protocolo del BIS se describe en `bisbridge/protocol.py` y
 `bisbridge/ascii_out.py`. Las capturas y el análisis que llevaron a él están en
