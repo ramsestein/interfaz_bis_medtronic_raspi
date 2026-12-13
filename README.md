@@ -14,7 +14,7 @@ BIS en binario. Masimo nunca depende del PC de investigación. Probado: Masimo
 acepta el ASCII de la Pi y VitalRecorder graba el EEG que le llega por el
 puerto 3.
 
-Es la capa 1 del Método Clínic, que lleva también el ventilador y el monitor a
+Es la capa 1 de un método que lleva también el ventilador y el monitor a
 Masimo y al PC de investigación: [gwi_ma](https://github.com/ramsestein/gwi_ma).
 
 Solo necesita Python 3 y `pyserial`. El mismo código funciona en Windows.
