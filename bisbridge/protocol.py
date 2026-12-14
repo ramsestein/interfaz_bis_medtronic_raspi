@@ -38,7 +38,7 @@ NO_DATA = -32768             # 0x8000
 
 # What VitalRecorder sends to a silent BIS, captured with USBPcap: 47 bytes, two
 # host frames. Only the first one is known, so this stays None: the PC cable
-# test learns the request from VitalRecorder itself, or `./puente peticion` takes it.
+# test learns the request from VitalRecorder itself, or `./bridge request` takes it.
 START_REQUEST: Optional[bytes] = None
 
 # Type 0x34: (offset in block, name, struct format, scale). Confirmed against
@@ -176,17 +176,17 @@ def parse_start_request(data: bytes) -> bytes:
     reader = FrameReader()
     frames = reader.feed(data)
     if not frames or reader.skipped or reader.buf or any(f.routing != ROUTING_DATA for f in frames):
-        raise ValueError("no es una petición de arranque: tiene que llevar solo tramas del host "
-                         "(BA AB, routing 1) con el checksum bien")
+        raise ValueError("not a start request: it must hold only host frames (BA AB, routing 1) "
+                         "with a valid checksum")
     if any(is_bis_data(f) for f in frames):
-        raise ValueError("no es una petición de arranque: lleva tramas de datos del BIS (EEG o valores)")
+        raise ValueError("not a start request: it holds BIS data frames (EEG or values)")
     return bytes(data)
 
 
 def describe_request(data: bytes) -> str:
     frames = FrameReader().feed(data)
-    kinds = ", ".join(f"seq {f.seq} tipo 0x{f.msg_type or 0:x}" for f in frames)
-    return f"{len(data)} bytes en {len(frames)} tramas ({kinds})"
+    kinds = ", ".join(f"seq {f.seq} type 0x{f.msg_type or 0:x}" for f in frames)
+    return f"{len(data)} bytes in {len(frames)} frames ({kinds})"
 
 
 def processed_raw(data: bytes) -> List[Dict[str, int]]:

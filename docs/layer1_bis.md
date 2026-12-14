@@ -115,7 +115,7 @@ It asks for the three ports in order. For each one:
 | `masimo` | Masimo, with the null-modem and its cable. Without Masimo: an adapter on a PC, also with a null-modem, and a terminal at 9600 8N1 (PuTTY), or a loopback plug on the adapter (pins 2 and 3 joined) | Sends 3 ASCII lines, one every 5 s, with the BIS's values (or 0.0 if the BIS gives none) | You confirm they reach the other end. With a loopback plug the echo comes back and it does not ask |
 | `pc` | The null-modem to the PC's adapter, with VitalRecorder open | 1) Waits up to 60 s for VitalRecorder's start request: in VitalRecorder, add the BIS on that adapter's COM port (if it was already there, remove it and add it again). 2) Forwards the BIS to the PC for 15 s | The request arrives (PC to Pi) and you confirm VitalRecorder shows the EEG (Pi to PC) |
 
-Each test ends in **GOOD**, **BAD** (with what to check) or **NOT CONFIRMED**.
+Each test ends in **OK**, **FAIL** (with what to check) or **UNCONFIRMED**.
 If it does not go well, it offers to repeat it. At the end it shows the summary
 and offers to start the bridge.
 
@@ -157,11 +157,13 @@ ssh -t USER@PI_ADDRESS 'cd interfaz_bis_medtronic_raspi && tmux new -A -s bridge
 Every 5 s it prints a status line:
 
 ```
-STATUS_LINE
+10:15:02  BIS 45.2  SQI 98.0  EMG 30.1  SEF 15.3 | in 862 B/s, EEG 8.0/s, values 1.0/s, bad checksums 0 | port 2 open: 12 lines, 0 without data | port 3 open: 540 sent, 0 not sent
 ```
 
-- Normal: about 862 B/s in, EEG 8/s, values 1/s and no bad frames; the lines
-  sent on port 2 and the frames sent on port 3 keep growing.
+- Normal: about 862 B/s in, EEG 8/s, values 1/s and `bad checksums 0`; the
+  lines sent on port 2 and the frames sent on port 3 keep growing.
+- Instead of the values it may say `nothing from the BIS yet`, `nothing from
+  the BIS for N s` or `EEG only, no values yet`.
 - `BIS -` with `SQI 0.0` is what the monitor sends when it is not computing the
   BIS (poor sensor signal). The Pi passes it on: Masimo shows dashes, as with the
   BIS connected directly.
@@ -259,11 +261,12 @@ Step-by-step capture procedure:
 
 | Message or symptom | Check |
 | :--- | :--- |
-| `MSG_BUSY` | The service is running (`sudo systemctl stop bis-bridge`), or on Windows VitalRecorder or another window has the port |
-| `MSG_PERMISSION` | The user is not in `dialout`: `./install.sh` and log in again over SSH |
-| `MSG_ASCII` | Set the BIS serial protocol to Binary (Legacy Binary on BIS VISTA) |
+| `... is open in another program` | The service is running (`sudo systemctl stop bis-bridge`), or on Windows VitalRecorder or another window has the port |
+| `no permission to open ...` | The user is not in `dialout`: `./install.sh` and log in again over SSH |
+| `the BIS is sending ASCII (9600)` | Set the BIS serial protocol to Binary (Legacy Binary on BIS VISTA) |
 | Nothing from the BIS | Power, protocol and cable. If no start request is saved yet, `./bridge test pc` learns it from VitalRecorder |
 | Masimo gets nothing | The female-female null-modem between the adapter and Masimo's cable. A loopback plug (pins 2 and 3 joined) tests the adapter alone |
+| `port 2 (Masimo): bytes arriving` | Masimo is sending something. It is counted and shown, never forwarded to the BIS |
 | VitalRecorder does not show the BIS | The null-modem between the two adapters, and the PC adapter's COM port in VitalRecorder, device `VISTA` |
 | The SSH session drops | With `tmux` or the service the bridge keeps running. If the Pi rebooted (`uptime`), check the power supply (`vcgencmd get_throttled`) |
 

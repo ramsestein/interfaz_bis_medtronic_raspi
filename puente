@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# El puente BIS con el entorno que instala install.sh. Desde cualquier carpeta:
-#   ./puente configurar | probar | arrancar | ver | peticion
-# Por SSH desde el PC (-t porque hace preguntas):
-#   ssh -t USUARIO@IP_DE_LA_PI ~/interfaz_bis_medtronic_raspi/puente configurar
+# The old name of ./bridge, kept for the Pis installed before the English rename
+# (their bis-puente service runs ./puente). Same logic as ./bridge; it takes the
+# English commands and the old Spanish ones (configurar | probar | arrancar | ver | peticion).
 DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 if [ -x "$DIR/venv/bin/python" ]; then PY="$DIR/venv/bin/python"; else PY=python3; fi
 export PYTHONPATH="$DIR${PYTHONPATH:+:$PYTHONPATH}"

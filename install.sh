@@ -1,30 +1,47 @@
 #!/usr/bin/env bash
-# Instala el puente BIS en la Raspberry Pi (o en otro Linux):
-#   - Python con pyserial en ./venv (y python3-venv y tmux si faltan);
-#   - el usuario en el grupo dialout, para poder abrir los puertos serie.
-# Con --servicio, además, el servicio bis-puente, que arranca el puente al
-# encender la Pi con la configuración guardada (./puente configurar antes).
-# --quitar-servicio lo quita.
+# Installs the BIS bridge on the Raspberry Pi (or another Linux):
+#   - Python with pyserial in ./venv (and python3-venv and tmux if missing);
+#   - the user in the dialout group, to be able to open the serial ports.
+# With --service, also the bis-bridge service, which starts the bridge when the
+# Pi boots, with the saved configuration (run ./bridge setup first).
+# --remove-service removes it. (--servicio and --quitar-servicio also work.)
 #
-#   ./install.sh                 ./install.sh --servicio
+#   ./install.sh                 ./install.sh --service
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 DIR="$(pwd)"
-SERVICE=bis-puente
-UNIT="/etc/systemd/system/$SERVICE.service"
+SERVICE=bis-bridge
+# The service's name before the English rename: --service replaces it with
+# bis-bridge, and --remove-service removes either.
+OLD_SERVICE=bis-puente
 RUN_USER="${SUDO_USER:-${USER:-$(id -un)}}"
 
 usage() { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; }
 
+unit() { echo "/etc/systemd/system/$1.service"; }
+
+# Stops, disables and removes a service if its unit is installed; false if it was not.
+drop_service() {
+    [ -f "$(unit "$1")" ] || return 1
+    sudo systemctl stop "$1" || true
+    sudo systemctl disable "$1" || true
+    sudo rm -f "$(unit "$1")"
+    sudo systemctl daemon-reload
+}
+
 install_service() {
-    if [ ! -f "$DIR/puente.json" ]; then
-        echo "Antes del servicio, configura los puertos: ./puente configurar"
+    # puente.json: the configuration's name before the English rename, still read
+    if [ ! -f "$DIR/bridge.json" ] && [ ! -f "$DIR/puente.json" ]; then
+        echo "Set up the ports before the service: ./bridge setup"
         exit 1
     fi
-    echo "Instalando el servicio $SERVICE (usuario $RUN_USER)..."
-    sudo tee "$UNIT" >/dev/null <<UNIT_EOF
+    if drop_service "$OLD_SERVICE"; then
+        echo "Removed the old $OLD_SERVICE service; $SERVICE replaces it."
+    fi
+    echo "Installing the $SERVICE service (user $RUN_USER)..."
+    sudo tee "$(unit "$SERVICE")" >/dev/null <<UNIT_EOF
 [Unit]
-Description=Puente BIS (BIS binario -> Masimo ASCII y PC binario)
+Description=BIS bridge (BIS binary -> Masimo ASCII and PC binary)
 
 [Service]
 Type=simple
@@ -32,7 +49,7 @@ User=$RUN_USER
 SupplementaryGroups=dialout
 WorkingDirectory=$DIR
 Environment=PYTHONUNBUFFERED=1
-ExecStart=$DIR/puente arrancar --servicio --estado 60
+ExecStart=$DIR/bridge start --service --status 60
 Restart=always
 RestartSec=5
 RestartPreventExitStatus=2
@@ -43,48 +60,53 @@ UNIT_EOF
     sudo systemctl daemon-reload
     sudo systemctl enable --now "$SERVICE"
     echo
-    echo "Servicio en marcha; arrancará solo al encender la Pi."
-    echo "  Ver qué hace:     journalctl -u $SERVICE -f"
-    echo "  Pararlo:          sudo systemctl stop $SERVICE    (antes de ./puente configurar o probar)"
-    echo "  Arrancarlo:       sudo systemctl start $SERVICE"
+    echo "Service running; it starts on its own when the Pi boots."
+    echo "  See what it does:  journalctl -u $SERVICE -f"
+    echo "  Stop it:           sudo systemctl stop $SERVICE    (before ./bridge setup or test)"
+    echo "  Start it:          sudo systemctl start $SERVICE"
 }
 
 remove_service() {
-    if [ -f "$UNIT" ]; then
-        sudo systemctl disable --now "$SERVICE" || true
-        sudo rm -f "$UNIT"
-        sudo systemctl daemon-reload
-        echo "Servicio $SERVICE quitado."
-    else
-        echo "El servicio $SERVICE no está instalado."
+    local removed=""
+    for name in "$SERVICE" "$OLD_SERVICE"; do
+        if drop_service "$name"; then
+            echo "Service $name removed."
+            removed=yes
+        fi
+    done
+    if [ -z "$removed" ]; then
+        echo "The $SERVICE service is not installed."
     fi
 }
 
+# The Spanish options are their names before the English rename.
+WANT_SERVICE=""
 case "${1:-}" in
     -h|--help) usage; exit 0 ;;
-    --quitar-servicio) remove_service; exit 0 ;;
-    --servicio|"") ;;
+    --remove-service|--quitar-servicio) remove_service; exit 0 ;;
+    --service|--servicio) WANT_SERVICE=yes ;;
+    "") ;;
     *) usage; exit 2 ;;
 esac
 
 if ! command -v tmux >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
-    echo "Instalando tmux..."
+    echo "Installing tmux..."
     sudo apt-get update && sudo apt-get install -y tmux
 fi
 
 if [ ! -x venv/bin/python ]; then
-    echo "Creando el entorno de Python en venv/..."
+    echo "Creating the Python environment in venv/..."
     if ! python3 -m venv --system-site-packages venv; then
         rm -rf venv
-        echo "Falta python3-venv; lo instalo..."
+        echo "python3-venv is missing; installing it..."
         sudo apt-get update && sudo apt-get install -y python3-venv
         python3 -m venv --system-site-packages venv
     fi
 fi
 if ! venv/bin/python -c 'import serial' 2>/dev/null; then
-    echo "Instalando pyserial..."
+    echo "Installing pyserial..."
     if ! venv/bin/pip install -r requirements.txt; then
-        echo "Sin internet para pip; pruebo con el paquete del sistema (python3-serial)..."
+        echo "pip failed (no internet?); trying the system package (python3-serial)..."
         sudo apt-get install -y python3-serial
     fi
 fi
@@ -92,15 +114,20 @@ venv/bin/python -c 'import serial; print("pyserial", serial.__version__)'
 
 if ! id -nG "$RUN_USER" | tr ' ' '\n' | grep -qx dialout; then
     sudo usermod -aG dialout "$RUN_USER"
-    echo "Añadido $RUN_USER al grupo dialout: sal de la sesión SSH y vuelve a entrar para que valga."
+    echo "Added $RUN_USER to the dialout group: log out of SSH and back in for it to take effect."
 fi
 
-if [ "${1:-}" = "--servicio" ]; then
+if [ -n "$WANT_SERVICE" ]; then
     install_service
 else
     echo
-    echo "Instalado. Ahora:"
-    echo "  ./puente configurar     asignar los adaptadores de uno en uno y probar cada cable"
-    echo "  ./puente arrancar       arrancar el puente (dentro de tmux para que siga al cerrar el SSH)"
-    echo "  ./install.sh --servicio que arranque solo al encender la Pi"
+    echo "Installed. Now:"
+    echo "  ./bridge setup              assign the adapters one at a time and test each cable"
+    echo "  ./bridge start              start the bridge (inside tmux, so it keeps running when SSH closes)"
+    echo "  ./install.sh --service      start it on its own when the Pi boots"
+    if [ -f "$(unit "$OLD_SERVICE")" ]; then
+        echo
+        echo "The service is still installed under its old name, $OLD_SERVICE."
+        echo "./install.sh --service replaces it with $SERVICE."
+    fi
 fi

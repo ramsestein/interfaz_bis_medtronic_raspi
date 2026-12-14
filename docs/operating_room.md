@@ -3,8 +3,8 @@
 ## Before the case
 
 1. **Pi (layer 1).** On, with the service running or the bridge inside `tmux`.
-   The status line shows about 862 B/s in, EEG 8/s, values 1/s and `malas 0` (no
-   bad frames). Over SSH with the service: `journalctl -u bis-bridge -f`.
+   The status line shows about 862 B/s in, EEG 8/s, values 1/s and
+   `bad checksums 0`. Over SSH with the service: `journalctl -u bis-bridge -f`.
 2. **Masimo.** Shows the BIS, the ventilator and the monitor.
 3. **VitalRecorder.** Open, with the three devices receiving: the BIS EEG, the
    ventilator's values and the monitor's values.

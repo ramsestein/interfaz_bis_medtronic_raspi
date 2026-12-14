@@ -1,48 +1,72 @@
-# Puente BIS → Masimo y VitalRecorder (Raspberry Pi)
+# Método Clínic: VitalRecorder alongside a Masimo concentrator
 
-Una Raspberry Pi con tres adaptadores USB-RS232 hace de traductor entre el BIS
-(el modelo nuevo de Medtronic) y lo que hoy se conecta a él:
+How to record operating-room devices with **VitalRecorder** on a research PC
+while a **Masimo concentrator** keeps receiving them for clinical use, without
+changing what Masimo receives and without Masimo depending on the research PC.
 
-| Puerto | Hacia | Qué hace |
-| :--- | :--- | :--- |
-| 1 (`bis`) | El BIS, con su salida serie en **binario** | Lee el binario (EEG y valores) a 57600 8N1. Si el BIS calla, le envía la petición de arranque, igual que VitalRecorder. No le envía nada más |
-| 2 (`masimo`) | Masimo | Una línea ASCII cada 5 s a 9600 8N1, igual que el BIS en modo ASCII, con los últimos valores. Nada mientras el BIS calla |
-| 3 (`pc`) | El PC de investigación con VitalRecorder | Reenvía el binario tal cual llega, así que VitalRecorder ve un BIS y graba el EEG como siempre |
+Each device's serial port is already taken by Masimo. The method solves it with
+one technique per device:
 
-Así Masimo recibe lo de siempre y el PC de investigación graba el EEG, con el
-BIS en binario. Masimo nunca depende del PC de investigación. Probado: Masimo
-acepta el ASCII de la Pi y VitalRecorder graba el EEG que le llega por el
-puerto 3.
+| Layer | Device | Technique | Masimo receives | VitalRecorder receives (device type) | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| 1 | Medtronic BIS | **Raspberry Pi as protocol converter**: reads the BIS's Legacy Binary and emulates its ASCII output | The usual ASCII | The binary with the EEG (`VISTA`) | Tested |
+| 2 | Maquet/Getinge Servo-i, Servo-s, Servo-U ventilator | **RS-232 Y cable** whose PC branch **only listens** (no TX, null-modem built in) | As usual: Masimo sends the commands | The ventilator's answers to Masimo (`Servo-i` / `Servo-u`) | Tested |
+| 3 | Dräger Infinity C700 monitor | **RS-232 splitter** whose PC branch **only listens** (no TX) | As usual: Masimo polls the monitor | The monitor's answers to Masimo (`Infinity`) | Bench |
 
-Es la capa 1 de un método que lleva también el ventilador y el monitor a
-Masimo y al PC de investigación: [gwi_ma](https://github.com/ramsestein/gwi_ma).
+```
+ BIS (Binary) ──► Raspberry Pi ──┬── ASCII ───────────────────► Masimo concentrator
+                                 └── binary with EEG ─────────► research PC
 
-Solo necesita Python 3 y `pyserial`. El mismo código funciona en Windows.
+ Servo ventilator ◄──► Y cable ──┬── both ways ───────────────► Masimo concentrator (sends the commands)
+                                 └── no TX, null-modem ───────► research PC (listens only)
 
-## Qué hace falta
+ Dräger Infinity C700 ◄──► splitter ──┬── both ways ──────────► Masimo concentrator (polls)
+                                      └── no TX ──────────────► research PC (listens only)
 
-- Una Raspberry Pi (probado en una 3B con Raspberry Pi OS) y acceso por SSH.
-- Tres adaptadores USB-RS232. Mejor FTDI: tienen número de serie y se reconocen
-  en cualquier toma USB. Los que no lo tienen (muchos Prolific o CH340) se
-  reconocen por la toma USB, así que **cada uno tiene que ir siempre en la misma
-  toma**.
-- Cables. Un adaptador USB-RS232 (macho, como el puerto de un PC) se enchufa
-  directo al puerto serie del BIS y funciona: el puerto del BIS es hembra y
-  transmite por la patilla 2. Por eso:
-  - BIS: el adaptador directo al BIS (o con el cable que se use hoy del BIS al PC).
-  - Masimo: el cable de Masimo que iba al BIS, con un **null-modem
-    hembra-hembra** entre él y el adaptador de la Pi. La punta de ese cable es
-    macho y espera los datos por la patilla 2, como un adaptador, y el adaptador
-    transmite por la 3.
-  - PC de investigación: un **null-modem hembra-hembra** entre el adaptador de la
-    Pi y un adaptador USB-RS232 en el PC.
+ Research PC: USB hub, one USB-RS232 adapter per device, and VitalRecorder.
+```
 
-  El null-modem cruza las patillas 2 y 3 y une la 5. Si el que tienes es
-  hembra-macho, añade un cambiador de género hembra-hembra.
+Each device's port, cable and serial settings come from VitalDB's
+[Hardware Connection Guide](https://vitaldb.net/docs/?documentId=VitalRecorder%2Fconnection-guide%2Fdevices%2FREADME.md);
+the method adds how to share that port with Masimo.
 
-## Instalar (una vez)
+## Where to start
 
-En la Pi:
+1. [The method](docs/method.md): principles, the three techniques, how to choose
+   one for a new device, validation and safety.
+2. Each layer: [BIS](docs/layer1_bis.md), [Servo ventilator](docs/layer2_ventilator.md)
+   and [Infinity C700 monitor](docs/layer3_monitor.md).
+3. [Cables](docs/cables.md) and the [research PC](docs/research_pc.md).
+4. [In the operating room](docs/operating_room.md): checks, what to do if
+   something fails, and fallback.
+
+Full index: [docs/README.md](docs/README.md).
+
+## Findings that may help other VitalRecorder users
+
+- **Medtronic's new BIS model** (exact name to be confirmed, possibly BIS
+  Advance) has a menu with only two serial protocols, ASCII (here at 9600 8N1,
+  one 329-byte line every 5 s, no EEG) and Binary (57600 8N1, 2 EEG channels at
+  128 Hz). Its Binary is what VitalDB's guide calls Legacy Binary, for which the
+  guide gives device `BIS (binary)`; we record it with device **`VISTA`**, and
+  VitalRecorder records the EEG (tracks `VISTA/EEG1_WAV` and `VISTA/EEG2_WAV`).
+  We have not tried `BIS (binary)` with this model. After power-on or a change
+  of protocol it stays silent until a host sends the start request, then keeps
+  streaming even after the host closes the port. The protocols, reverse
+  engineered from VitalRecorder's traffic and checked against `.vital` files,
+  are in [gwi_ma's docs/protocols/](https://github.com/ramsestein/gwi_ma/tree/main/docs/protocols).
+- **A BIS can feed Masimo and VitalRecorder at once** through a Raspberry Pi that
+  reads the binary and serves ASCII to Masimo and the binary to VitalRecorder
+  ([layer 1](docs/layer1_bis.md)). Its software is this repository.
+- **VitalRecorder's `Servo-i` and `Infinity` drivers record without
+  transmitting**: through a branch with no TX, from the device's answers to
+  Masimo's requests. Servo tested ([layer 2](docs/layer2_ventilator.md)),
+  Infinity C700 on the bench ([layer 3](docs/layer3_monitor.md)).
+
+## The Raspberry Pi software (layer 1)
+
+This repository is also the software the Pi runs. It needs only Python 3 and
+`pyserial`; the same code runs on Windows. On the Pi, over SSH:
 
 ```bash
 git clone https://github.com/ramsestein/interfaz_bis_medtronic_raspi.git
@@ -52,159 +76,55 @@ git clone https://github.com/ramsestein/interfaz_bis_medtronic_raspi.git
 cd interfaz_bis_medtronic_raspi && ./install.sh
 ```
 
-`install.sh` crea `venv/` con `pyserial`, instala `tmux` si falta y añade el
-usuario al grupo `dialout` (para abrir los puertos serie). Si lo añade, hay que
-salir del SSH y volver a entrar.
-
-## Configurar: un cable cada vez
+```bash
+./bridge setup
+```
 
 ```bash
-./puente configurar
+tmux new -A -s bridge ./bridge start
 ```
 
-Pide los tres puertos por orden. Para cada uno:
+`setup` assigns each USB-RS232 adapter to its port (BIS, Masimo, research PC)
+by plugging them in one at a time, and tests each cable. `./install.sh
+--service` makes the bridge start at boot. Full guide, cable tests and
+troubleshooting: [docs/layer1_bis.md](docs/layer1_bis.md).
 
-1. Conectas su cable a lo que toque (dice qué) y enchufas su adaptador a la Pi.
-2. Pulsas Enter: el adaptador que acaba de aparecer queda asignado a ese puerto.
-   También vale escribir el número de uno ya enchufado, `s` para saltar ese puerto
-   o `q` para salir. Se guarda en `puente.json` después de cada puerto.
-3. Se prueba su cable:
+## What is in this repository
 
-| Puerto | Qué conectar | La prueba | Bien si |
-| :--- | :--- | :--- | :--- |
-| `bis` | El BIS encendido, con la salida serie en binario | Escucha 3 s a 57600. Si el BIS calla y ya hay petición de arranque, se la envía y vuelve a escuchar. Si nada, escucha a 9600 por si está en ASCII | Llegan tramas del BIS; muestra BIS, SQI y EMG |
-| `masimo` | Masimo, con el null-modem y su cable. Sin Masimo: un adaptador en un PC, también con null-modem, y un terminal a 9600 8N1 (PuTTY), o un tapón de lazo en el adaptador (patillas 2 y 3 unidas) | Envía 3 líneas ASCII, una cada 5 s, con los valores del BIS (o a 0.0 si el BIS no da valores) | Tú confirmas que llegan a la otra punta. Con tapón de lazo vuelve el eco y no pregunta |
-| `pc` | El null-modem al adaptador del PC, con VitalRecorder abierto | 1) Espera hasta 60 s la petición de arranque de VitalRecorder: en VitalRecorder, conecta el BIS en el puerto COM de ese adaptador (si ya estaba, quítalo y vuelve a añadirlo). 2) Reenvía el BIS al PC 15 s | Llega la petición (del PC a la Pi) y tú confirmas que VitalRecorder muestra el EEG (de la Pi al PC) |
-
-Cada prueba acaba en **BIEN**, **MAL** (con qué mirar) o **SIN CONFIRMAR**. Si
-no sale bien, ofrece repetirla. Al final enseña el resumen y ofrece arrancar el
-puente.
-
-Para reasignar un solo puerto (por ejemplo, si se cambia un adaptador):
-`./puente configurar masimo`. Un adaptador que ya es otro puerto sale aparte en
-la lista; si lo eliges, pregunta antes de pasarlo, y el otro puerto queda sin
-asignar.
-
-### La petición de arranque
-
-Tras encenderlo o cambiar de modo, el BIS no envía nada hasta que un programa le
-manda la petición de arranque (VitalRecorder lo hace al conectarse). El puente
-hace lo mismo, pero necesita tener esa petición. **La prueba del cable `pc` la
-aprende de VitalRecorder** y la guarda en `puente.json`; después, si la prueba del
-BIS no salió bien, la repite sola. También se puede dar a mano:
-
-```bash
-./puente peticion "ba ab 00 00 0d 00 ..."
-```
-
-o con el fichero `_H2D.bin` de una captura de VitalRecorder arrancando al BIS.
-`./puente peticion` enseña la guardada.
-
-## Arrancar
-
-Dentro de `tmux`, para que siga funcionando al cerrar el SSH:
-
-```bash
-tmux new -A -s puente ./puente arrancar
-```
-
-Ctrl+B y luego D lo deja en marcha; el mismo comando vuelve a entrar. Desde el
-PC, en un solo paso (`-t` porque `tmux` necesita terminal):
-
-```bash
-ssh -t USUARIO@IP_DE_LA_PI 'cd interfaz_bis_medtronic_raspi && tmux new -A -s puente ./puente arrancar'
-```
-
-Cada 5 s escribe una línea de estado:
-
-```
-10:15:02  BIS 45.2  SQI 98.0  EMG 30.1  SEF 15.3 | entra 862 B/s, EEG 8.0/s, valores 1.0/s, malas 0 | puerto 2 abierto: 12 líneas, 0 sin datos | puerto 3 abierto: 540 enviadas, 0 sin enviar
-```
-
-- Lo normal: unos 862 B/s, EEG 8/s, valores 1/s y `malas 0`.
-- Si un adaptador se desenchufa, lo sigue buscando cada 2 s y lo reabre al
-  volver, aunque vuelva con otro `/dev/ttyUSBn`. Los puertos 2 y 3 nunca paran
-  la lectura del BIS.
-- Con `--grabar` guarda las tramas del BIS en `grabaciones/`.
-
-## Que arranque solo al encender la Pi
-
-Una vez configurado:
-
-```bash
-./install.sh --servicio
-```
-
-Instala el servicio `bis-puente`, que arranca el puente con la configuración
-guardada cada vez que se enciende la Pi y lo rearranca si se cae.
-
-| Para | Orden |
+| Path | Contents |
 | :--- | :--- |
-| Ver qué hace | `journalctl -u bis-puente -f` |
-| Pararlo (antes de `configurar` o `probar`, que necesitan los puertos) | `sudo systemctl stop bis-puente` |
-| Arrancarlo | `sudo systemctl start bis-puente` |
-| Quitarlo | `./install.sh --quitar-servicio` |
+| `docs/` | The method: one document per layer, cables, the research PC and the operating room |
+| `bisbridge/` | The bridge: BIS binary protocol (`protocol.py`), the ASCII line (`ascii_out.py`), ports and adapters (`ports.py`), the bridge (`bridge.py`), cable tests (`cable_tests.py`) and the command line (`cli.py`) |
+| `bridge`, `bridge.bat` | The command, on the Pi and on Windows |
+| `install.sh` | Installs the Pi's environment, and with `--service` the systemd service |
+| `tests/` | Tests, with pseudo-terminals instead of real ports |
 
-## Otras órdenes
-
-| Orden | Qué hace |
-| :--- | :--- |
-| `./puente ver` | Qué adaptador es cada puerto, dónde está ahora, la última prueba de cada cable y si hay petición de arranque |
-| `./puente probar` | Repite las pruebas de todos los cables (o `./puente probar pc`, uno) |
-| `./puente probar bis --puerto /dev/ttyUSB0` | Prueba un puerto concreto, sin tocar la configuración |
-| `--solo-escuchar` | En `configurar`, `probar` y `arrancar`: no enviar nada al BIS, ni la petición de arranque |
-
-Las órdenes también valen en inglés: `setup`, `test`, `start`, `show`, `request`.
-
-## Actualizar
-
-```bash
-git pull
-```
-
-`puente.json` no se toca. Con el servicio instalado, después:
-`sudo systemctl restart bis-puente`.
-
-## Windows
-
-Con Python 3 instalado: `py -m pip install pyserial`, y desde la carpeta del
-repositorio `puente configurar`, `puente arrancar`... (`puente.bat`). Los puertos
-son `COM3`, `COM4`...
-
-## Si algo falla
-
-| Mensaje o síntoma | Qué mirar |
-| :--- | :--- |
-| `está abierto por otro programa` | El servicio está en marcha (`sudo systemctl stop bis-puente`), o en Windows VitalRecorder u otra ventana tiene el puerto |
-| `sin permiso para abrir` | El usuario no está en `dialout`: `./install.sh` y volver a entrar por SSH |
-| `el BIS está enviando ASCII` | Poner la salida serie del BIS en binario |
-| El BIS no manda nada | Encendido, en binario y el cable. Si aún no hay petición de arranque, `./puente probar pc` la aprende |
-| Masimo no recibe | El null-modem hembra-hembra entre el adaptador y el cable de Masimo. Un tapón de lazo prueba solo el adaptador |
-| VitalRecorder no muestra nada | El null-modem entre los dos adaptadores, y en VitalRecorder el puerto COM del adaptador del PC |
-
-## Pendiente
-
-- La petición de arranque completa dentro del código (hoy la aprende la prueba
-  del cable `pc`).
-- La cabecera de la línea ASCII va fija, con los valores de nuestro monitor; SR,
-  BISBIT y banderas de artefacto salen del binario sin confirmar. La
-  **impedancia sale siempre 0**, y el BIS real escribe 3 a 8: en el binario no
-  está donde creíamos.
-- La hora de cada línea ASCII es la de la Pi. La Pi 3B no tiene reloj propio: sin
-  internet no sabe la hora exacta.
-
-El protocolo del BIS se describe en `bisbridge/protocol.py` y
-`bisbridge/ascii_out.py`. Las capturas y el análisis que llevaron a él están en
+The captures, decoders and analysis tools that led to the BIS protocols are in
 [gwi_ma](https://github.com/ramsestein/gwi_ma).
 
-## Tests
+Tests:
 
 ```bash
 venv/bin/python -m unittest
 ```
 
-Usan pseudoterminales en lugar de puertos reales (Linux o macOS).
+## Safety
 
-Este repositorio es público: nunca subir capturas, ficheros `.vital`, datos de
-pacientes, direcciones IP ni nombres de hospitales. `puente.json` y
-`grabaciones/` no se suben.
+- Everything is tested first on the bench, without a patient. A device connected
+  to a patient is never sent anything its usual host does not already send: the
+  only bytes the Pi ever sends to the BIS are VitalRecorder's start request,
+  while the BIS is silent (`--listen-only`: none).
+- Anything plugged into the serial port of a device connected to a patient is
+  galvanically isolated. Clinical engineering reviews the setup as a medical
+  electrical system (IEC 60601-1).
+- The Pi and the cables are an in-house device (article 5.5 of the EU MDR); their
+  use in research, with the ethics committee's approval.
+- Every layer has a fallback: go back to the original cable.
+- Follow each manufacturer's instructions; where this documentation and a
+  manufacturer's manual disagree, the manual wins.
+
+## Data
+
+This repository is public. Captures, `.vital` files, patient data and IP
+addresses are never committed. `bridge.json` (the Pi's configuration) and
+`recordings/` are in `.gitignore`.

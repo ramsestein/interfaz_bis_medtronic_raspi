@@ -48,12 +48,12 @@ ASCII_BAUD = 9600
 OUT_DTR = OUT_RTS = False
 STALE_S = 3.0            # without frames for longer than this, the BIS counts as silent
 SILENCE_HINT_S = 10.0
-SILENCE_HINT = ("puerto 1: ni un byte del BIS en {:.0f} s. Mira que esté encendido, con la salida serie en "
-                "binario, y el cable (./puente probar bis).")
+SILENCE_HINT = ("port 1: not a single byte from the BIS in {:.0f} s. Check that it is on, with its serial "
+                "output set to binary, and the cable (./bridge test bis).")
 START_AFTER_S = 1.0      # VitalRecorder sends the start request after 1 s without data
 START_RETRY_S = 5.0      # and the bridge repeats it this often while the BIS stays silent
 
-LABELS = {"bis": "puerto 1 (BIS)", "masimo": "puerto 2 (Masimo)", "pc": "puerto 3 (PC)"}
+LABELS = {"bis": "port 1 (BIS)", "masimo": "port 2 (Masimo)", "pc": "port 3 (PC)"}
 
 
 # ---------------------------------------------------------------- recording
@@ -167,14 +167,13 @@ class Output:
         back = self.port.drain()
         if back:
             if not self.received:
-                self.report(f"{self.port.label}: llegan bytes (no se reenvían al BIS): {back[:16].hex(' ')}")
+                self.report(f"{self.port.label}: bytes arriving (not forwarded to the BIS): {back[:16].hex(' ')}")
             self.received += len(back)
             self.received_head = (self.received_head + back)[:64]
             reply = self.responder(back) if self.responder is not None else b""
             if reply and self.port.write(reply):
                 if not self.answered:
-                    self.report(f"{self.port.label}: contestada la petición de arranque de VitalRecorder, "
-                                f"como hace el BIS")
+                    self.report(f"{self.port.label}: answered VitalRecorder's start request, as the BIS does")
                 self.answered += 1
 
     def _loop(self) -> None:
@@ -248,7 +247,7 @@ class Bridge:
         if is_ack(frame):
             self.acks += 1
             if self._request_reported:
-                self.report(f"puerto 1: el BIS ha contestado la petición de arranque (seq {frame.seq})")
+                self.report(f"port 1: the BIS acknowledged the start request (seq {frame.seq})")
             if self.recorder is not None:
                 self.recorder.add(frame)
             return
@@ -299,7 +298,7 @@ class Bridge:
         if self.bis.write(self.start_request):
             self.start_requests += 1
             if not self._request_reported:
-                self.report("puerto 1: el BIS calla; le envío la petición de arranque, como VitalRecorder")
+                self.report("port 1: the BIS is silent; sending it the start request, as VitalRecorder does")
                 self._request_reported = True
 
     def step(self) -> None:
@@ -329,25 +328,25 @@ class Bridge:
 
         clock = datetime.datetime.now().strftime("%H:%M:%S")
         if not self.bis.is_open:
-            head = "puerto del BIS cerrado"
+            head = "BIS port closed"
         elif self.last_frame_t is None:
-            head = "aún no llega nada del BIS"
+            head = "nothing from the BIS yet"
         elif now - self.last_frame_t > STALE_S:
-            head = f"nada del BIS desde hace {now - self.last_frame_t:.0f} s"
+            head = f"nothing from the BIS for {now - self.last_frame_t:.0f} s"
         elif self.latest is None:
-            head = "solo EEG, aún sin valores"
+            head = "EEG only, no values yet"
         else:
             v = self.latest
             head = (f"BIS {_value(v['bis'])}  SQI {_value(v['sqi'])}  EMG {_value(v['emg'])}  "
                     f"SEF {_value(v['sef'])}")
-        line = (f"{clock}  {head} | entra {rate:.0f} B/s, EEG {eeg:.1f}/s, valores {values:.1f}/s, "
-                f"malas {self.reader.bad_checksum}")
+        line = (f"{clock}  {head} | in {rate:.0f} B/s, EEG {eeg:.1f}/s, values {values:.1f}/s, "
+                f"bad checksums {self.reader.bad_checksum}")
         if self.masimo is not None:
-            state = "abierto" if self.masimo.port.is_open else "cerrado"
-            line += f" | puerto 2 {state}: {self.masimo.sent} líneas, {self.lines_skipped} sin datos"
+            state = "open" if self.masimo.port.is_open else "closed"
+            line += f" | port 2 {state}: {self.masimo.sent} lines, {self.lines_skipped} without data"
         if self.research is not None:
-            state = "abierto" if self.research.port.is_open else "cerrado"
-            line += f" | puerto 3 {state}: {self.research.sent} enviadas, {self.research.not_sent} sin enviar"
+            state = "open" if self.research.port.is_open else "closed"
+            line += f" | port 3 {state}: {self.research.sent} sent, {self.research.not_sent} not sent"
         return line
 
     def counters(self) -> dict:
@@ -428,34 +427,34 @@ def run_bridge(bis: str, masimo: Optional[str] = None, research: Optional[str] =
     if record:
         recorder = bridge.recorder = Recorder(record, time.time() - bridge.elapsed(),
                                               {"bis_port": bis, "masimo_port": masimo, "research_port": research})
-        report(f"Grabando en {record}_frames.csv")
+        report(f"Recording to {record}_frames.csv")
     if not quiet:
         if start_request:
-            report("Escuchando al BIS; si calla, le envío la petición de arranque como VitalRecorder. "
-                   "Ctrl+C para parar.")
+            report("Listening to the BIS. If it stays silent, the bridge sends it the start request, "
+                   "as VitalRecorder does. Ctrl+C to stop.")
         else:
-            report("Escuchando al BIS (no se le envía nada). Ctrl+C para parar.")
+            report("Listening to the BIS (nothing is sent to it). Ctrl+C to stop.")
         if masimo_out is not None:
-            report(f"Puerto 2: una línea ASCII cada {ascii_period:g} s con los últimos valores; "
-                   f"ninguna mientras el BIS calle.")
+            report(f"Port 2: one ASCII line every {ascii_period:g} s with the latest values; "
+                   f"none while the BIS is silent.")
     counters = bridge.run(seconds=seconds, status_s=status, stop=stop)
     if quiet:
         return counters
 
-    types = ", ".join(f"{t} {n}" for t, n in counters["types"].items()) or "ninguna"
-    report(f"\nParado tras {counters['seconds']:.0f} s: {counters['bytes_in']} bytes, "
-           f"{counters['frames']} tramas ({types}), {counters['bad_checksum']} con el checksum mal.")
+    types = ", ".join(f"{t} {n}" for t, n in counters["types"].items()) or "none"
+    report(f"\nStopped after {counters['seconds']:.0f} s: {counters['bytes_in']} bytes, "
+           f"{counters['frames']} frames ({types}), {counters['bad_checksum']} with a bad checksum.")
     bp = counters["bis_port"]
     if bp["start_requests"]:
-        report(f"Puerto 1: {bp['start_requests']} peticiones de arranque enviadas, {bp['acks']} contestadas.")
+        report(f"Port 1: {bp['start_requests']} start requests sent, {bp['acks']} acknowledged.")
     if masimo_out is not None:
         mp = counters["masimo_port"]
-        report(f"Puerto 2: {mp['sent']} líneas ASCII enviadas, {mp['not_sent']} sin enviar, "
-               f"{mp['lines_skipped']} sin datos del BIS, {mp['bytes_received']} bytes recibidos de Masimo.")
+        report(f"Port 2: {mp['sent']} ASCII lines sent, {mp['not_sent']} not sent, "
+               f"{mp['lines_skipped']} skipped without BIS data, {mp['bytes_received']} bytes received from Masimo.")
     if research_out is not None:
         rp = counters["research_port"]
-        report(f"Puerto 3: {rp['sent']} tramas enviadas, {rp['not_sent']} sin enviar, "
-               f"{rp['bytes_received']} bytes recibidos del PC.")
+        report(f"Port 3: {rp['sent']} frames sent, {rp['not_sent']} not sent, "
+               f"{rp['bytes_received']} bytes received from the PC.")
     if recorder is not None:
-        report(f"Guardado {recorder.prefix}_frames.csv y _summary.json")
+        report(f"Saved {recorder.prefix}_frames.csv and _summary.json")
     return counters

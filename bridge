@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# The BIS bridge with the environment install.sh sets up. From any folder:
+#   ./bridge setup | test | start | show | request
+# Over SSH from the PC (-t because it asks questions):
+#   ssh -t USER@PI_ADDRESS ~/interfaz_bis_medtronic_raspi/bridge setup
+DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+if [ -x "$DIR/venv/bin/python" ]; then PY="$DIR/venv/bin/python"; else PY=python3; fi
+export PYTHONPATH="$DIR${PYTHONPATH:+:$PYTHONPATH}"
+exec "$PY" -m bisbridge "$@"

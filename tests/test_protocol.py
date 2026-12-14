@@ -59,7 +59,7 @@ class TestStartRequest(unittest.TestCase):
 
     def test_only_host_frames(self):
         self.assertEqual(p.parse_start_request(START_REQUEST), START_REQUEST)
-        self.assertIn("23 bytes en 1 tramas (seq 0 tipo 0x401)", p.describe_request(FIRST_REQUEST_FRAME))
+        self.assertIn("23 bytes in 1 frames (seq 0 type 0x401)", p.describe_request(FIRST_REQUEST_FRAME))
         for bad in (START_REQUEST + b"\x00", b"", b"hello", stream(1)[0], p.ack_frame(0)):
             with self.assertRaises(ValueError):
                 p.parse_start_request(bad)

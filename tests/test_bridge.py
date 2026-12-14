@@ -8,11 +8,13 @@ import threading
 import time
 import unittest
 from contextlib import redirect_stdout
+from unittest import mock
 
 import serial
 
 from bisbridge import ascii_out
 from bisbridge import bridge as bb
+from bisbridge import ports
 from bisbridge.ports import Port, PortSpec
 from bisbridge.protocol import ack_frame
 from tests.helpers import START_REQUEST, Clock, FakeBis, FakeSerial, OpenWatch, corrupt, stream, values_frame
@@ -34,14 +36,14 @@ class TestPort(unittest.TestCase):
             if len(opened) < 3:
                 raise serial.SerialException("could not open port 'COM3': FileNotFoundError")
             return fake
-        port = Port("puerto 1", PortSpec("BIS", "COM3", 57600), opener=opener, retry_s=2, clock=clock,
+        port = Port("port 1", PortSpec("BIS", "COM3", 57600), opener=opener, retry_s=2, clock=clock,
                     report=lines.append)
         for t in (0, 1, 2, 3, 4):
             clock.now = t
             data = port.read()
         self.assertEqual(opened, [0, 2, 4])
         self.assertEqual(data, b"abc")
-        self.assertEqual(sum("no se puede abrir" in line for line in lines), 1)
+        self.assertEqual(sum("cannot open" in line for line in lines), 1)
         self.assertEqual(port.reopens, 1)
 
     def test_unplugged_and_found_again_under_another_name(self):
@@ -51,13 +53,13 @@ class TestPort(unittest.TestCase):
         def opener(spec):
             opened.append(spec.device)
             return FakeSerial([b"x"])
-        port = Port("puerto 1", PortSpec("BIS", "/dev/ttyUSB0", 57600), opener=opener, retry_s=2,
+        port = Port("port 1", PortSpec("BIS", "/dev/ttyUSB0", 57600), opener=opener, retry_s=2,
                     clock=clock, report=lines.append, resolve=lambda: next(names))
         self.assertEqual(port.read(), b"")
         clock.now = 2
         self.assertEqual(port.read(), b"x")
         self.assertEqual(opened, ["/dev/ttyUSB3"])
-        self.assertIn("adaptador no conectado", lines[0])
+        self.assertIn("adapter not connected", lines[0])
 
     def test_write_timeout_keeps_the_port(self):
         fake = FakeSerial()
@@ -65,16 +67,19 @@ class TestPort(unittest.TestCase):
         def timeout(data):
             raise serial.SerialTimeoutException("Write timeout")
         fake.write = timeout
-        port = Port("puerto 3", PortSpec("PC", "COM4", 57600), opener=lambda spec: fake, report=quiet)
+        port = Port("port 3", PortSpec("PC", "COM4", 57600), opener=lambda spec: fake, report=quiet)
         self.assertFalse(port.write(b"x"))
         self.assertTrue(port.is_open)
 
-    def test_busy_port_message(self):
+    def test_busy_port_message_names_the_installed_service(self):
         def opener(spec):
             raise serial.SerialException(11, "Could not exclusively lock port /dev/ttyUSB0: [Errno 11]")
-        lines = []
-        Port("puerto 1", PortSpec("BIS", "/dev/ttyUSB0", 57600), opener=opener, report=lines.append).read()
-        self.assertIn("sudo systemctl stop bis-puente", lines[0])
+        for installed, named in ((None, "bis-bridge"), ("bis-bridge", "bis-bridge"), ("bis-puente", "bis-puente")):
+            lines = []
+            with mock.patch.object(ports, "installed_service", lambda: installed):
+                Port("port 1", PortSpec("BIS", "/dev/ttyUSB0", 57600), opener=opener, report=lines.append).read()
+            self.assertIn("is open in another program", lines[0])
+            self.assertIn(f"sudo systemctl stop {named})", lines[0])
 
 
 class TestBridge(unittest.TestCase):
@@ -98,10 +103,10 @@ class TestBridge(unittest.TestCase):
         self.assertEqual(bridge.latest["bis"], 89.6)
         line = bridge.status_line()
         self.assertIn("BIS 89.6  SQI 21.4  EMG 46.4  SEF 19.8", line)
-        self.assertIn("entra 575 B/s, EEG 5.0/s, valores 0.7/s", line)
-        self.assertIn("puerto 3 abierto: 17 enviadas", line)
+        self.assertIn("in 575 B/s, EEG 5.0/s, values 0.7/s, bad checksums 1", line)
+        self.assertIn("port 3 open: 17 sent, 0 not sent", line)
         clock.now += 10
-        self.assertIn("nada del BIS desde hace", bridge.status_line())
+        self.assertIn("nothing from the BIS for", bridge.status_line())
 
     def test_ascii_line_every_period_and_none_while_silent(self):
         clock = Clock()
@@ -128,7 +133,7 @@ class TestBridge(unittest.TestCase):
         bridge.step()
         masimo.pump()
         self.assertEqual(len(out.written), 329)
-        self.assertIn("puerto 2 abierto: 1 líneas, 1 sin datos", bridge.status_line())
+        self.assertIn("port 2 open: 1 lines, 1 without data", bridge.status_line())
 
     def test_silence_hint_once(self):
         clock, lines = Clock(), []
@@ -139,7 +144,7 @@ class TestBridge(unittest.TestCase):
             bridge.step()
             bridge.check_silence()
         self.assertEqual(len(lines), 1)
-        self.assertIn("ni un byte del BIS en 11 s", lines[0])
+        self.assertIn("not a single byte from the BIS in 11 s", lines[0])
 
 
 class TestStartRequest(unittest.TestCase):
@@ -164,8 +169,8 @@ class TestStartRequest(unittest.TestCase):
         research.pump()
         self.assertEqual(bridge.acks, 2)
         self.assertEqual(bytes(out.written), b"".join(stream(1)) * 2)   # data only, no acknowledgements
-        self.assertIn("le envío la petición de arranque", lines[0])
-        self.assertIn("ha contestado la petición de arranque (seq 0)", lines[1])
+        self.assertIn("the BIS is silent; sending it the start request", lines[0])
+        self.assertIn("the BIS acknowledged the start request (seq 0)", lines[1])
         for t in (7, 12, 20):
             clock.now = t
             bridge.step()
@@ -192,12 +197,12 @@ class TestStartRequest(unittest.TestCase):
         vr = FakeSerial([START_REQUEST])
         lines = []
         responder = bb.BisAcknowledger()
-        research = bb.Output(Port("puerto 3 (PC)", PortSpec("PC", "COM4", 57600), opener=lambda s: vr,
+        research = bb.Output(Port("port 3 (PC)", PortSpec("PC", "COM4", 57600), opener=lambda s: vr,
                                   report=quiet), report=lines.append, responder=responder)
         research.pump()
         self.assertEqual(bytes(vr.written), ack_frame(0) + ack_frame(1))
         self.assertEqual(responder.request, START_REQUEST)
-        self.assertIn("contestada la petición de arranque", " ".join(lines))
+        self.assertIn("answered VitalRecorder's start request", " ".join(lines))
 
     def test_echoed_data_frames_are_not_acknowledged(self):
         responder = bb.BisAcknowledger()
@@ -242,7 +247,7 @@ class TestBridgeOnPty(unittest.TestCase):
         frames = stream(2)
         opener = self.feed(frames[:3] + [corrupt(frames[3])] + frames[4:])
         good = frames[:3] + frames[4:]
-        prefix = os.path.join(self.tmp.name, "rec", "puente1")
+        prefix = os.path.join(self.tmp.name, "rec", "bridge1")
         with redirect_stdout(io.StringIO()) as out:
             counters = bb.run_bridge(self.bis.path, research=self.research.path, record=prefix,
                                      seconds=1.5, status=1, opener=opener)
@@ -250,7 +255,7 @@ class TestBridgeOnPty(unittest.TestCase):
         self.assertEqual(self.research.read_until(len(b"".join(good))), b"".join(good))
         self.assertEqual(self.bis.read(timeout=0.2), b"")
         self.assertIn("BIS 89.6", text)
-        self.assertIn("1 con el checksum mal", text)
+        self.assertIn("1 with a bad checksum", text)
         self.assertEqual(counters["research_port"]["sent"], len(good))
         with open(prefix + "_frames.csv", newline="") as f:
             rows = list(csv.DictReader(f))
@@ -281,7 +286,7 @@ class TestBridgeOnPty(unittest.TestCase):
         with redirect_stdout(io.StringIO()) as out:
             counters = bb.run_bridge(self.bis.path, research="/nonexistent/ttyUSB9", seconds=1, status=0,
                                      opener=opener)
-        self.assertEqual(out.getvalue().count("no se puede abrir /nonexistent/ttyUSB9"), 1)
+        self.assertEqual(out.getvalue().count("cannot open /nonexistent/ttyUSB9"), 1)
         self.assertEqual(counters["frames"], 9)
 
     def test_wakes_a_silent_bis(self):

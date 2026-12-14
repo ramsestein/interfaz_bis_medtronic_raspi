@@ -1,6 +1,6 @@
 """
-A test for each cable, run when its adapter is assigned (`./puente configurar`)
-or whenever asked (`./puente probar [bis|masimo|pc]`).
+A test for each cable, run when its adapter is assigned (`./bridge setup`)
+or whenever asked (`./bridge test [bis|masimo|pc]`).
 
   bis     Listens at 57600: the BIS binary must arrive. If the BIS is silent it
           gets the start request (when known) and is listened to again. If
@@ -28,7 +28,7 @@ from bisbridge.ports import PortSpec, open_error, open_port
 from bisbridge.protocol import (TYPE_EEG, Frame, FrameReader, describe_request, has_values, is_ack,
                                 parse_start_request, processed_raw, processed_values)
 
-OK, FAIL, UNSURE = "bien", "mal", "sin confirmar"
+OK, FAIL, UNSURE = "ok", "fail", "unconfirmed"
 
 
 @dataclass
@@ -60,7 +60,8 @@ class Timings:
 
 def yes_no(answer: str) -> Optional[bool]:
     answer = answer.strip().lower()
-    if answer in ("s", "si", "sí", "y", "yes"):
+    # s/si/sí still mean yes: the prompts were Spanish at first, and installed Pis are used by Spanish speakers.
+    if answer in ("y", "yes", "s", "si", "sí"):
         return True
     if answer in ("n", "no"):
         return False
@@ -131,15 +132,15 @@ def check_bis(device: str, opener: Callable = open_port, start_request: Optional
         snap = listen_bis(device, opener, start_request, timings.bis_listen_s)
         if len(snap.frames) >= 3:
             eeg = sum(f.msg_type == TYPE_EEG for f in snap.frames)
-            detail = (f"llega el binario del BIS: {len(snap.frames)} tramas en {timings.bis_listen_s:g} s "
-                      f"(EEG {eeg}, valores {len(snap.values_frames)})")
+            detail = (f"the BIS binary arrives: {len(snap.frames)} frames in {timings.bis_listen_s:g} s "
+                      f"(EEG {eeg}, values {len(snap.values_frames)})")
             v = snap.latest
             if v is not None:
                 detail += f"; BIS {_fmt(v['bis'])}, SQI {_fmt(v['sqi'])}, EMG {_fmt(v['emg'])}"
                 if v["bis"] is None:
-                    detail += " (el BIS aún no calcula: ¿sensor puesto y chequeo terminado?)"
+                    detail += " (the BIS is not computing yet: is the sensor on and its check finished?)"
             if snap.woke:
-                detail = "el BIS callaba y ha arrancado con la petición de arranque; " + detail
+                detail = "the BIS was silent and started with the start request; " + detail
             return Result(OK, detail)
         ser = opener(PortSpec("BIS", device, ASCII_BAUD, dtr=False, rts=False))
         try:
@@ -149,17 +150,17 @@ def check_bis(device: str, opener: Callable = open_port, start_request: Optional
     except (serial.SerialException, OSError, ValueError) as e:
         return Result(FAIL, open_error(device, e))
     if b"|" in text and b"\r\n" in text:
-        return Result(FAIL, "el BIS está enviando ASCII (9600): pon su salida serie en binario en el menú del BIS")
+        return Result(FAIL, "the BIS is sending ASCII (9600): set its serial output to Binary in the BIS menu")
     if snap.data:
-        return Result(FAIL, f"llegan bytes pero no tramas del BIS a 57600 ({len(snap.data)} bytes: "
-                            f"{preview(snap.data, 12)}): ¿es el BIS, y en modo binario?")
+        return Result(FAIL, f"bytes arrive but no BIS frames at 57600 ({len(snap.data)} bytes: "
+                            f"{preview(snap.data, 12)}): is it the BIS, and in binary mode?")
     if snap.woke:
-        return Result(FAIL, "no llega nada, ni tras la petición de arranque: ¿BIS encendido, salida serie en "
-                            "binario y cable bien puesto en los dos lados?")
-    return Result(UNSURE, "no llega nada. Tras encenderlo o cambiar de modo, el BIS calla hasta que recibe la "
-                          "petición de arranque, y aún no la tengo (o va con --solo-escuchar). Prueba el cable "
-                          "del PC, que la aprende de VitalRecorder (./puente probar pc), o dámela con "
-                          "./puente peticion, y repite: ./puente probar bis")
+        return Result(FAIL, "nothing arrives, not even after the start request: is the BIS on, with its serial "
+                            "output set to binary, and the cable well plugged in at both ends?")
+    return Result(UNSURE, "nothing arrives. After power-on or a mode change the BIS stays silent until it gets "
+                          "the start request, and the bridge does not have it yet (or runs with --listen-only). "
+                          "Test the PC cable, which learns it from VitalRecorder (./bridge test pc), or set it "
+                          "with ./bridge request, then repeat: ./bridge test bis")
 
 
 # ---------------------------------------------------------------- Masimo
@@ -171,8 +172,8 @@ def check_masimo(device: str, opener: Callable = open_port, blocks: Optional[lis
     real = blocks is not None
     blocks = blocks if real else empty_blocks()
     n, period = timings.masimo_lines, timings.masimo_period_s
-    what = "con los valores del BIS" if real else "sin datos (todo a 0.0, como sin sensor)"
-    out(f"  Envío {n} líneas ASCII a 9600, una cada {period:g} s, como el BIS, {what}...")
+    what = "with the BIS's values" if real else "without data (all 0.0, as with no sensor)"
+    out(f"  Sending {n} ASCII lines at 9600, one every {period:g} s, as the BIS does, {what}...")
     try:
         ser = opener(PortSpec("MASIMO", device, ASCII_BAUD, dtr=OUT_DTR, rts=OUT_RTS))
     except (serial.SerialException, OSError, ValueError) as e:
@@ -186,26 +187,26 @@ def check_masimo(device: str, opener: Callable = open_port, blocks: Optional[lis
             sent.append(line)
             back += listen(ser, period if k < n - 1 else timings.masimo_tail_s)
     except (serial.SerialException, OSError) as e:
-        return Result(FAIL, f"fallo al escribir en {device}: {e}")
+        return Result(FAIL, f"writing to {device} failed: {e}")
     finally:
         ser.close()
     back = bytes(back)
     if any(line in back for line in sent):
-        return Result(OK, "el adaptador envía y recibe: vuelve lo mismo que envía (tapón de lazo, o patillas 2 "
-                          "y 3 unidas). Falta probarlo conectado a Masimo")
-    extra = f" Además llegan {len(back)} bytes desde Masimo: {preview(back)}." if back else ""
+        return Result(OK, "the adapter sends and receives: what it sends comes back (loopback plug, or pins 2 "
+                          "and 3 joined). It still has to be tested connected to Masimo")
+    extra = f" Also, {len(back)} bytes arrived from Masimo: {preview(back)}." if back else ""
     if ask is None:
-        return Result(UNSURE, f"{n} líneas enviadas; nadie ha confirmado que lleguen.{extra}")
-    answer = yes_no(ask("  ¿Las ha recibido la otra punta (Masimo, o un PC con un terminal a 9600 8N1)? "
-                        "[s/n, Enter = no lo sé] "))
+        return Result(UNSURE, f"{n} lines sent; nobody confirmed that they arrive.{extra}")
+    answer = yes_no(ask("  Did the other end (Masimo, or a PC with a terminal at 9600 8N1) receive them? "
+                        "[y/n, Enter = don't know] "))
     if answer:
-        return Result(OK, f"la otra punta recibe las líneas ASCII.{extra}")
+        return Result(OK, f"the other end receives the ASCII lines.{extra}")
     if answer is False:
-        return Result(FAIL, "las líneas no llegan. Entre el adaptador y el cable de Masimo tiene que ir un "
-                            "null-modem hembra-hembra (cruza las patillas 2 y 3): el BIS transmite por la 2 y el "
-                            "adaptador por la 3. Para probar solo el adaptador, une las patillas 2 y 3 de su "
-                            f"conector y repite: tiene que salir eco.{extra}")
-    return Result(UNSURE, f"{n} líneas enviadas; sin confirmar que lleguen.{extra}")
+        return Result(FAIL, "the lines do not arrive. A female-female null-modem (it crosses pins 2 and 3) must "
+                            "go between the adapter and Masimo's cable: the BIS transmits on pin 2 and the "
+                            "adapter on pin 3. To test only the adapter, join pins 2 and 3 of its connector and "
+                            f"repeat: there must be an echo.{extra}")
+    return Result(UNSURE, f"{n} lines sent; not confirmed that they arrive.{extra}")
 
 
 # ---------------------------------------------------------------- research PC
@@ -233,7 +234,7 @@ def wait_for_request(device: str, opener: Callable, timings: Timings,
                 break
     except KeyboardInterrupt:
         skipped = True
-        out("     Saltado.")
+        out("     Skipped.")
     finally:
         ser.close()
     return ack, bytes(got), skipped
@@ -253,77 +254,76 @@ def check_pc(device: str, opener: Callable = open_port, bis_device: Optional[str
             return
         if start_request is None and learned is None:
             learned = request
-            out("     La guardo como petición de arranque, para despertar al BIS cuando calle.")
+            out("     Saving it as the start request, to wake the BIS when it is silent.")
         elif start_request is not None and request != start_request:
-            out("     Es distinta de la petición guardada; no la cambio (./puente peticion para cambiarla).")
+            out("     It differs from the saved start request, which is kept (./bridge request to change it).")
 
     # 1) PC -> Pi
-    out("  1) Del PC a la Pi. En el PC de investigación, en VitalRecorder, conecta el BIS en el puerto COM de "
-        "este cable (si ya estaba conectado, quítalo y vuelve a añadirlo): como no oye nada, VitalRecorder "
-        "envía la petición de arranque.")
-    out(f"     Espero hasta {timings.pc_wait_s:g} s (Ctrl+C para saltar esta espera)...")
+    out("  1) PC to Pi. On the research PC, in VitalRecorder, connect the BIS on the COM port of this cable "
+        "(if it was already connected, remove it and add it again): hearing nothing, VitalRecorder sends the "
+        "start request.")
+    out(f"     Waiting up to {timings.pc_wait_s:g} s (Ctrl+C to skip this wait)...")
     try:
         ack, got, skipped = wait_for_request(device, opener, timings, out)
     except (serial.SerialException, OSError, ValueError) as e:
         return Result(FAIL, open_error(device, e))
     if ack.request:
         pc_to_pi = True
-        out(f"     Llega la petición de arranque de VitalRecorder: {describe_request(ack.request)}. "
-            f"Contestada como el BIS.")
+        out(f"     VitalRecorder's start request arrived: {describe_request(ack.request)}. "
+            f"Answered as the BIS does.")
         learn(ack.request)
     elif got:
         pc_to_pi = None
-        out(f"     Llegan {len(got)} bytes del PC, pero no la petición de arranque: {preview(got, 16)}. "
-            f"¿VitalRecorder a 57600?")
+        out(f"     {len(got)} bytes arrived from the PC, but not the start request: {preview(got, 16)}. "
+            f"Is VitalRecorder at 57600?")
     else:
         pc_to_pi = None if skipped else False
         if not skipped:
-            out(f"     VitalRecorder no ha enviado nada en {timings.pc_wait_s:g} s.")
+            out(f"     VitalRecorder sent nothing in {timings.pc_wait_s:g} s.")
 
     # 2) Pi -> PC
     pi_to_pc = None
     sent = 0
     if bis_device is None:
-        out("  2) Sin el BIS asignado no puedo probar de la Pi al PC. Cuando lo esté: ./puente probar pc")
+        out("  2) Pi to PC cannot be tested without the BIS assigned. Once it is: ./bridge test pc")
     else:
-        out(f"  2) De la Pi al PC. Reenvío el BIS al PC durante {timings.pc_forward_s:g} s: mira si VitalRecorder "
-            f"muestra la curva del EEG y los números.")
+        out(f"  2) Pi to PC. Forwarding the BIS to the PC for {timings.pc_forward_s:g} s: check whether "
+            f"VitalRecorder shows the EEG wave and the numbers.")
         responder = BisAcknowledger()
         counters = forward(bis_device, None, device, seconds=timings.pc_forward_s, status=timings.status_s,
                            opener=opener, start_request=start_request or learned, responder=responder,
                            report=lambda line: out("     " + line.strip()), quiet=True)
         sent = counters["research_port"]["sent"]
         if responder.echoed:
-            return Result(OK, "el adaptador envía y recibe: vuelven las mismas tramas que envía (tapón de lazo, "
-                              "o patillas 2 y 3 unidas). Falta probarlo conectado al PC", learned)
+            return Result(OK, "the adapter sends and receives: the frames it sends come back (loopback plug, "
+                              "or pins 2 and 3 joined). It still has to be tested connected to the PC", learned)
         if responder.request:
             pc_to_pi = True
-            out(f"     Llega la petición de arranque de VitalRecorder: {describe_request(responder.request)}.")
+            out(f"     VitalRecorder's start request arrived: {describe_request(responder.request)}.")
             learn(responder.request)
         if sent == 0:
-            out("     El BIS no ha mandado nada que reenviar (./puente probar bis).")
+            out("     The BIS sent nothing to forward (./bridge test bis).")
         else:
-            out(f"     {sent} tramas enviadas al PC.")
+            out(f"     {sent} frames sent to the PC.")
             if ask is not None:
-                pi_to_pc = yes_no(ask("  ¿VitalRecorder muestra el EEG y los números del BIS? "
-                                      "[s/n, Enter = no lo sé] "))
+                pi_to_pc = yes_no(ask("  Does VitalRecorder show the BIS's EEG and numbers? "
+                                      "[y/n, Enter = don't know] "))
 
-    cable_hint = ("El cable entre el adaptador de la Pi y el del PC tiene que ser null-modem (cruza las patillas "
-                  "2 y 3; hembra-hembra si los dos adaptadores son macho), y en VitalRecorder el BIS tiene que "
-                  "estar en el puerto COM del adaptador del PC.")
+    cable_hint = ("The cable between the Pi's adapter and the PC's must be a null-modem (it crosses pins 2 "
+                  "and 3; female-female if both adapters are male), and in VitalRecorder the BIS must be on the "
+                  "COM port of the PC's adapter.")
     if pi_to_pc:
         if pc_to_pi:
-            return Result(OK, "en los dos sentidos: VitalRecorder envía su petición de arranque y muestra el BIS",
-                          learned)
-        return Result(OK, "VitalRecorder muestra el BIS", learned)
+            return Result(OK, "both directions: VitalRecorder sends its start request and shows the BIS", learned)
+        return Result(OK, "VitalRecorder shows the BIS", learned)
     if pi_to_pc is False:
         if pc_to_pi:
-            return Result(FAIL, f"del PC a la Pi sí llega, pero VitalRecorder no muestra el BIS aunque se le "
-                                f"enviaron {sent} tramas: el cable no lleva de la Pi al PC. {cable_hint}", learned)
-        return Result(FAIL, f"VitalRecorder no muestra el BIS aunque se le enviaron {sent} tramas. {cable_hint}",
-                      learned)
+            return Result(FAIL, f"PC to Pi works, but VitalRecorder does not show the BIS although {sent} frames "
+                                f"were sent to it: the cable does not carry Pi to PC. {cable_hint}", learned)
+        return Result(FAIL, f"VitalRecorder does not show the BIS although {sent} frames were sent to it. "
+                            f"{cable_hint}", learned)
     if pc_to_pi:
-        return Result(UNSURE, "del PC a la Pi llega bien; falta ver que VitalRecorder muestre el BIS", learned)
+        return Result(UNSURE, "PC to Pi works; it is still to be seen whether VitalRecorder shows the BIS", learned)
     if pc_to_pi is False and sent == 0:
-        return Result(FAIL, f"no llega nada de VitalRecorder. {cable_hint}", learned)
-    return Result(UNSURE, "sin confirmar en ningún sentido", learned)
+        return Result(FAIL, f"nothing arrives from VitalRecorder. {cable_hint}", learned)
+    return Result(UNSURE, "not confirmed in either direction", learned)

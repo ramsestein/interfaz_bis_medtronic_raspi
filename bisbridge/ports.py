@@ -16,6 +16,10 @@ import serial
 from serial.tools import list_ports
 
 WRITE_TIMEOUT_S = 0.5
+# The systemd service install.sh sets up. Before the English rename it was
+# bis-puente, and a Pi keeps that one until ./install.sh --service is run again.
+SERVICE = "bis-bridge"
+OLD_SERVICE = "bis-puente"
 
 
 @dataclass
@@ -49,17 +53,32 @@ def open_port(spec: PortSpec, timeout: float = 0.05) -> serial.Serial:
     return ser
 
 
+def service_unit(name: str) -> str:
+    return f"/etc/systemd/system/{name}.service"
+
+
+def installed_service() -> Optional[str]:
+    """The name of the bridge's systemd service if it is installed (the new name
+    first), else None."""
+    for name in (SERVICE, OLD_SERVICE):
+        if os.path.isfile(service_unit(name)):
+            return name
+    return None
+
+
 def open_error(device: str, error: Exception) -> str:
     text = str(error)
     if "exclusively lock" in text or "Resource temporarily unavailable" in text:
-        return (f"{device} está abierto por otro programa (¿el servicio bis-puente? "
-                f"páralo con: sudo systemctl stop bis-puente)")
+        service = installed_service() or SERVICE
+        return (f"{device} is open in another program (the {service} service? "
+                f"Stop it with: sudo systemctl stop {service})")
+    # "Acceso denegado": the same error on a Spanish Windows
     if "Permission denied" in text or "Acceso denegado" in text or "Access is denied" in text:
         if os.name == "posix":
-            return (f"sin permiso para abrir {device}: el usuario tiene que estar en el grupo dialout "
-                    f"(install.sh lo añade; luego hay que salir y volver a entrar por SSH)")
-        return f"{device} está abierto por otro programa (¿VitalRecorder? ¿otra ventana?)"
-    return f"no se puede abrir {device}: {text}"
+            return (f"no permission to open {device}: the user must be in the dialout group "
+                    f"(install.sh adds it; then log out and back in over SSH)")
+        return f"{device} is open in another program (VitalRecorder? Another window?)"
+    return f"cannot open {device}: {text}"
 
 
 # ---------------------------------------------------------------- adapters
@@ -76,7 +95,7 @@ def describe(port) -> str:
     product = getattr(port, "product", None) or getattr(port, "description", "") or ""
     vid, pid = getattr(port, "vid", None), getattr(port, "pid", None)
     ids = f"{vid:04x}:{pid:04x}" if vid is not None and pid is not None else "-"
-    return f"{port.device:<14} {ids}  serie={serial_number:<12} usb={location:<10} {product}"
+    return f"{port.device:<14} {ids}  serial={serial_number:<12} usb={location:<10} {product}"
 
 
 def identity(port) -> dict:
@@ -86,7 +105,7 @@ def identity(port) -> dict:
             "description": getattr(port, "product", None) or getattr(port, "description", None)}
 
 
-HOW = {"serial": "por su número de serie", "socket": "por su toma USB", "name": "por el nombre del puerto"}
+HOW = {"serial": "by its serial number", "socket": "by its USB socket", "name": "by the port name"}
 
 
 def find_port(saved: dict, ports) -> Tuple[Optional[object], str]:
@@ -125,9 +144,9 @@ def identity_warning(port, ports) -> Optional[str]:
     if serial_number and len(twins) == 1:
         return None
     if getattr(port, "location", None):
-        return ("este adaptador no tiene número de serie propio: se reconoce por la toma USB, "
-                "así que enchúfalo siempre en la misma")
-    return "este adaptador no tiene número de serie ni toma USB: se reconoce solo por el nombre del puerto"
+        return ("this adapter has no serial number of its own: it is recognised by its USB socket, "
+                "so always plug it into the same one")
+    return "this adapter has neither a serial number nor a USB socket: it is recognised only by the port name"
 
 
 # ---------------------------------------------------------------- a port that reopens
@@ -170,9 +189,9 @@ class Port:
             try:
                 device = self.resolve()
             except Exception as e:                 # a lookup never stops the bridge
-                device, why = None, f"no se puede buscar el adaptador ({e})"
+                device, why = None, f"cannot look up the adapter ({e})"
             else:
-                why = "adaptador no conectado"
+                why = "adapter not connected"
             if device is None:
                 self._failed(why)
                 return False
@@ -190,7 +209,7 @@ class Port:
         if self.failing:
             self.reopens += 1
         self.failing = False
-        self.report(f"{self.label}: {self.spec.device} abierto a {self.spec.baudrate} {self.spec.fmt}")
+        self.report(f"{self.label}: {self.spec.device} open at {self.spec.baudrate} {self.spec.fmt}")
         return True
 
     def _failed(self, why: str) -> None:
@@ -202,7 +221,7 @@ class Port:
                 pass
             self.ser = None
         if not self.failing:
-            self.report(f"{self.label}: {why}; lo reintento cada {self.retry_s:g} s")
+            self.report(f"{self.label}: {why}; retrying every {self.retry_s:g} s")
         self.failing = True
         self.next_try = self.clock() + self.retry_s
 
@@ -213,7 +232,7 @@ class Port:
         try:
             return self.ser.read(self.ser.in_waiting or 1)
         except (serial.SerialException, OSError) as e:
-            self._failed(f"fallo al leer ({e})")
+            self._failed(f"read failed ({e})")
             return b""
 
     def drain(self) -> bytes:
@@ -224,7 +243,7 @@ class Port:
             n = self.ser.in_waiting
             return self.ser.read(n) if n else b""
         except (serial.SerialException, OSError) as e:
-            self._failed(f"fallo al leer ({e})")
+            self._failed(f"read failed ({e})")
             return b""
 
     def write(self, data: bytes) -> bool:
@@ -236,7 +255,7 @@ class Port:
         except serial.SerialTimeoutException:
             return False                       # nobody reading: drop it, keep the port
         except (serial.SerialException, OSError) as e:
-            self._failed(f"fallo al escribir ({e})")
+            self._failed(f"write failed ({e})")
             return False
 
     def close(self) -> None:

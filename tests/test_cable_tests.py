@@ -15,6 +15,26 @@ FAST = ct.Timings(bis_listen_s=0.05, ascii_listen_s=0.05, masimo_lines=2, masimo
                   masimo_tail_s=0.3, pc_wait_s=2.0, pc_quiet_s=0.3, pc_forward_s=2.5, status_s=0)
 
 
+class TestYesNo(unittest.TestCase):
+
+    def test_english_and_spanish_answers(self):
+        for answer in ("y", "Y", "yes", "YES", " y ", "s", "S", "si", "sí", "Sí", "SI"):
+            self.assertIs(ct.yes_no(answer), True, answer)
+        for answer in ("n", "N", "no", "No", " no "):
+            self.assertIs(ct.yes_no(answer), False, answer)
+        for answer in ("", "  ", "maybe", "q", "1"):
+            self.assertIsNone(ct.yes_no(answer), answer)
+
+    def test_spanish_yes_in_a_cable_test(self):
+        far = PtyPort()
+        try:
+            with redirect_stdout(io.StringIO()):
+                result = ct.check_masimo(far.path, ask=lambda prompt: "sí", out=print, timings=FAST)
+        finally:
+            far.close()
+        self.assertEqual(result.status, ct.OK, result.detail)
+
+
 class TestBis(unittest.TestCase):
 
     def check(self, chunks_by_baud, request=None):
@@ -24,29 +44,29 @@ class TestBis(unittest.TestCase):
     def test_binary(self):
         result = self.check({57600: [b"".join(stream(1))]})
         self.assertEqual(result.status, ct.OK)
-        self.assertIn("9 tramas", result.detail)
+        self.assertIn("9 frames", result.detail)
         self.assertIn("BIS 89.5, SQI 21.4, EMG 46.4", result.detail)
 
     def test_ascii_bytes_and_silence(self):
         line = b"01/01/2026 00:30:20|      10|      27|On      |\r\n\x00"
-        self.assertIn("enviando ASCII", self.check({57600: [b"\xf0\x0f" * 20], 9600: [line]}).detail)
+        self.assertIn("sending ASCII", self.check({57600: [b"\xf0\x0f" * 20], 9600: [line]}).detail)
         result = self.check({57600: [b"\xf0\x0f" * 20]})
         self.assertEqual(result.status, ct.FAIL)
-        self.assertIn("llegan bytes pero no tramas", result.detail)
+        self.assertIn("bytes arrive but no BIS frames", result.detail)
         result = self.check({})
         self.assertEqual(result.status, ct.UNSURE)
-        self.assertIn("aún no la tengo", result.detail)
+        self.assertIn("does not have it yet", result.detail)
 
     def test_wakes_a_silent_bis(self):
         fake = FakeBis()
         result = ct.check_bis("COM3", opener=lambda spec: fake, start_request=START_REQUEST, timings=FAST)
         self.assertEqual(result.status, ct.OK, result.detail)
-        self.assertIn("el BIS callaba y ha arrancado", result.detail)
+        self.assertIn("the BIS was silent and started", result.detail)
         self.assertEqual(bytes(fake.written), START_REQUEST)
         deaf = FakeBis(request=b"never")
         result = ct.check_bis("COM3", opener=lambda spec: deaf, start_request=START_REQUEST, timings=FAST)
         self.assertEqual(result.status, ct.FAIL)
-        self.assertIn("ni tras la petición de arranque", result.detail)
+        self.assertIn("not even after the start request", result.detail)
 
     def test_cannot_open(self):
         result = ct.check_bis("/nonexistent/ttyUSB7", timings=FAST)
@@ -77,7 +97,7 @@ class TestMasimo(unittest.TestCase):
     def test_lines_reach_the_other_end(self):
         far = PtyPort()
         try:
-            result, asked = self.run_check(far.path, ["s"])
+            result, asked = self.run_check(far.path, ["y"])
             data = far.read_until(2 * 329)
         finally:
             far.close()
@@ -91,11 +111,11 @@ class TestMasimo(unittest.TestCase):
     def test_echo_means_a_loopback_plug(self):
         plug = LoopbackPlug()
         try:
-            result, asked = self.run_check(plug.path, ["s"])
+            result, asked = self.run_check(plug.path, ["y"])
         finally:
             plug.close()
         self.assertEqual(result.status, ct.OK)
-        self.assertIn("tapón de lazo", result.detail)
+        self.assertIn("loopback plug", result.detail)
         self.assertEqual(asked, [])                       # no need to ask
 
     def test_answers_and_bytes_from_masimo(self):
@@ -105,7 +125,7 @@ class TestMasimo(unittest.TestCase):
             result, _ = self.run_check(far.path, ["n"])
             self.assertEqual(result.status, ct.FAIL)
             self.assertIn("null-modem", result.detail)
-            self.assertIn("llegan 5 bytes desde Masimo", result.detail)
+            self.assertIn("5 bytes arrived from Masimo", result.detail)
             result, _ = self.run_check(far.path, [""])
             self.assertEqual(result.status, ct.UNSURE)
         finally:
@@ -116,7 +136,7 @@ class TestMasimo(unittest.TestCase):
         try:
             from bisbridge.protocol import FrameReader, processed_raw
             frame = [f for f in FrameReader().feed(b"".join(stream(1))) if f.msg_type == 0x34][0]
-            result, _ = self.run_check(far.path, ["s"], blocks=processed_raw(frame.data))
+            result, _ = self.run_check(far.path, ["y"], blocks=processed_raw(frame.data))
             line = far.read_until(329)
         finally:
             far.close()
@@ -214,15 +234,15 @@ class TestPc(unittest.TestCase):
         vr = FakeVitalRecorder(self.pc)
         self.silent_bis(self.bis)
         try:
-            result, text = self.run_check(self.pc.path, self.bis.path, ["s"])
+            result, text = self.run_check(self.pc.path, self.bis.path, ["y"])
         finally:
             vr.stop()
         self.assertEqual(result.status, ct.OK, text)
-        self.assertIn("en los dos sentidos", result.detail)
+        self.assertIn("both directions", result.detail)
         self.assertEqual(result.learned_request, START_REQUEST)
         self.assertTrue(bytes(vr.got).startswith(ack_frame(0) + ack_frame(1)), bytes(vr.got[:30]).hex(" "))
         self.assertIn(b"".join(stream(1)), bytes(vr.got))          # the BIS, woken with the learned request
-        self.assertIn("La guardo como petición de arranque", text)
+        self.assertIn("Saving it as the start request", text)
 
     def test_known_request_is_not_replaced(self):
         vr = FakeVitalRecorder(self.pc)
@@ -231,14 +251,14 @@ class TestPc(unittest.TestCase):
         finally:
             vr.stop()
         self.assertEqual(result.status, ct.UNSURE)
-        self.assertIn("del PC a la Pi llega bien", result.detail)
+        self.assertIn("PC to Pi works", result.detail)
         self.assertIsNone(result.learned_request)
-        self.assertIn("Sin el BIS asignado", text)
+        self.assertIn("without the BIS assigned", text)
 
     def test_nothing_from_vitalrecorder(self):
         result, text = self.run_check(self.pc.path, None)
         self.assertEqual(result.status, ct.FAIL)
-        self.assertIn("no llega nada de VitalRecorder", result.detail)
+        self.assertIn("nothing arrives from VitalRecorder", result.detail)
         self.assertIn("null-modem", result.detail)
 
     def test_vitalrecorder_shows_nothing(self):
@@ -249,7 +269,7 @@ class TestPc(unittest.TestCase):
         finally:
             vr.stop()
         self.assertEqual(result.status, ct.FAIL, text)
-        self.assertIn("VitalRecorder no muestra el BIS", result.detail)
+        self.assertIn("VitalRecorder does not show the BIS", result.detail)
 
     def test_loopback_plug(self):
         plug = LoopbackPlug()
@@ -259,7 +279,7 @@ class TestPc(unittest.TestCase):
         finally:
             plug.close()
         self.assertEqual(result.status, ct.OK, text)
-        self.assertIn("vuelven las mismas tramas", result.detail)
+        self.assertIn("the frames it sends come back", result.detail)
 
 
 if __name__ == "__main__":

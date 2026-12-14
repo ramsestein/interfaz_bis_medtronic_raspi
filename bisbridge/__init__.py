@@ -1,2 +1,2 @@
-"""Puente BIS: lee el binario del BIS (con EEG) y sirve el ASCII a Masimo y el binario a VitalRecorder."""
+"""BIS bridge: reads the BIS binary (with EEG) and serves the ASCII to Masimo and the binary to VitalRecorder."""
 __version__ = "0.1.0"

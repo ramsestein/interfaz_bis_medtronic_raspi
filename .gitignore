@@ -1,9 +1,13 @@
-# Configuración de cada Pi (números de serie de los adaptadores) y grabaciones
+# Each Pi's configuration (the adapters' serial numbers) and recordings; the
+# Spanish names are the ones from before the English rename, still on installed Pis
+bridge.json
+bridge.json.tmp
+recordings/
 puente.json
 puente.json.tmp
 grabaciones/
 
-# Nunca capturas ni datos de pacientes
+# Never captures or patient data
 *.pcapng
 *.pcap
 *.vital
